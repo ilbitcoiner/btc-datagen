@@ -298,16 +298,17 @@ const PYTHON = process.env.PYTHON
   || (existsSync('.venv/bin/python') ? '.venv/bin/python' : 'python');
 
 /* Sign a PSBT the way a SeedSigner does (embit's sign_with), outside the page. */
-function signLikeADevice(mnemonic, b64, network) {
+function signLikeADevice(mnemonic, b64, network, passphrase = '') {
   const code = [
     'import sys',
     'from embit.psbt import PSBT',
     'from common.keys import root_key',
     'psbt = PSBT.from_string(sys.argv[2])',
-    'psbt.sign_with(root_key(sys.argv[1], sys.argv[3]))',
+    'psbt.sign_with(root_key(sys.argv[1], sys.argv[3], sys.argv[4]))',
     'print(psbt.to_string())',
   ].join('\n');
-  const out = spawnSync(PYTHON, ['-c', code, mnemonic, b64, network], { encoding: 'utf8' });
+  const out = spawnSync(PYTHON, ['-c', code, mnemonic, b64, network, passphrase],
+    { encoding: 'utf8' });
   if (out.status !== 0) throw new Error(`signing failed: ${out.stderr.trim().slice(-200)}`);
   return out.stdout.trim();
 }
@@ -332,20 +333,62 @@ function signLikeATamperedDevice(mnemonic, b64, network, sighash) {
  * scan must come back valid AND byte-identical to the page's own reference. Then
  * the same for taproot, picked in the page, whose no-aux nonce is the convention
  * most likely to drift. */
+/* Whether the mempool.space switch shows as on when the same browser opens the check
+ * again. A second page shares the first one's storage; it sends nothing out. */
+async function switchOnNextVisit(ctx) {
+  const page = await ctx.newPage();
+  await page.route('https://mempool.space/**', (route) => route.abort());
+  await page.goto(`${BASE}?do=check`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#step-setup:not([hidden])', { timeout: 30000 });
+  const on = await page.isChecked('#fresh-mempool');
+  await page.close();
+  return on;
+}
+
 async function runFreshKeyCheck(ctx) {
   const where = 'fresh';
   const page = await ctx.newPage();
   page.on('pageerror', (e) => fail(where, `pageerror: ${e.message}`));
-  // The block height comes from mempool.space. Answer for it here, so the test needs
-  // no network and can tell the live height from the page's own estimate.
+  // The block height and fee rates come from mempool.space when the switch is on.
+  // Answer for them here, so the test needs no network and can tell live values from
+  // the page's own.
   const LIVE_TIP = 978123;
-  let tipRequests = 0;
+  const LIVE_FEES = { fastestFee: 1.505, halfHourFee: 0.813, hourFee: 0.342,
+                      economyFee: 0.2, minimumFee: 0.1 };
+  const LIVE_RATES = [1505, 813, 342];          // msat/vB, the tiers a session can take
+  let mempoolRequests = 0;
   await page.route('https://mempool.space/**', (route) => {
-    tipRequests++;
-    route.fulfill({ status: 200, contentType: 'text/plain',
-      headers: { 'access-control-allow-origin': '*' }, body: String(LIVE_TIP) });
+    mempoolRequests++;
+    const fees = route.request().url().endsWith('/v1/fees/precise');
+    route.fulfill({ status: 200, contentType: fees ? 'application/json' : 'text/plain',
+      headers: { 'access-control-allow-origin': '*' },
+      body: fees ? JSON.stringify(LIVE_FEES) : String(LIVE_TIP) });
   });
   await page.goto(`${BASE}?do=check`, { waitUntil: 'networkidle' });
+
+  // Off by default: the first key uses the page's own estimate and fee rate, and no
+  // request goes out. The switch sits in plain view, not under More options; turning
+  // it on makes a new key with the live height and one of the live fee rates.
+  {
+    await page.waitForFunction(() => window.__freshSession && window.__freshSession(),
+      null, { timeout: 30000 }).catch(() => fail(where, 'no first key within 30s'));
+    const first = await page.evaluate(() => window.__freshSession());
+    if (mempoolRequests !== 0) fail(where, 'mempool.space was asked with the switch off');
+    if (first && (first.live_fees || first.tip_height === LIVE_TIP)) {
+      fail(where, 'the first key used live values with the switch off');
+    }
+    if (await page.isChecked('#fresh-mempool')) fail(where, 'the mempool.space switch starts on');
+    if (!(await page.isVisible('#fresh-mempool'))) fail(where, 'the mempool.space switch is hidden');
+    await page.check('#fresh-mempool');
+    await page.waitForFunction((tip) => window.__freshSession().tip_height === tip, LIVE_TIP,
+      { timeout: 30000 }).catch(() => fail(where, 'turning mempool.space on'));
+    const live = await page.evaluate(() => window.__freshSession());
+    if (!live.live_fees || !(LIVE_RATES.includes(live.fee_rate)
+                             || (live.fee_rate >= 100 && live.fee_rate <= 342))) {
+      fail(where, `live fee rate ${live.fee_rate} is not one of mempool.space's`);
+    }
+    if (!(await switchOnNextVisit(ctx))) fail(where, 'the browser forgot the switch was on');
+  }
 
   for (const [sig, type, label] of [['Single sig', 'P2WPKH', 'Native SegWit'],
     ['Single sig', 'P2TR', 'Taproot'], ['Multisig', 'P2WSH', 'Native SegWit']]) {
@@ -357,7 +400,7 @@ async function runFreshKeyCheck(ctx) {
     const ready = await page.waitForFunction((want) => {
       const s = window.__freshSession && window.__freshSession();
       return s && s.script_type === want
-        && document.getElementById('scenario-title').textContent.startsWith('Random test key');
+        && !document.querySelector('#qr-stage .qr-card').classList.contains('regenerating');
     }, type, { timeout: 30000 }).then(() => true).catch(() => false);
     if (!ready) { fail(where, `${label}: no fresh key within 30s`); continue; }
 
@@ -365,7 +408,14 @@ async function runFreshKeyCheck(ctx) {
     if (!(await page.isHidden('#open-picker'))) fail(where, '"Change" shows in the check');
     if (!(await page.isVisible('#check-intro'))) fail(where, 'the check has no intro');
     const checkTx = (await page.textContent('#tx-title')).trim();
-    if (checkTx !== 'Scan the test transaction') fail(where, `step 1 reads "${checkTx}"`);
+    if (checkTx !== 'Scan the test transaction') fail(where, `step 2 reads "${checkTx}"`);
+    // The settings are step 1 of their own, so the transaction is step 2
+    const nums = await page.evaluate(() => ['step-setup', 'step-tx'].map((id) =>
+      document.querySelector(`#${id} .step-num`).textContent));
+    if (nums.join() !== '1,2') fail(where, `setup and transaction steps numbered ${nums}`);
+    // Step 2 offers a new test in place of a title above the QR
+    if (!(await page.isVisible('#step-tx #fresh-new'))) fail(where, 'step 2 has no new-test button');
+    if (await page.isVisible('#scenario-title')) fail(where, 'the check shows a title above its QR');
     await page.waitForFunction(() => document.getElementById('qr-canvas').width > 50
       && document.getElementById('seed-canvas').width > 50, { timeout: 8000 })
       .catch(() => fail(where, `${label}: transaction or seed QR never rendered`));
@@ -405,10 +455,19 @@ async function runFreshKeyCheck(ctx) {
     } else {
       console.log(`  fresh ${label.padEnd(15)} -> ${verdict.slice(0, 60)}`);
     }
-    // One row per input inside the green box, every one a match.
+    // One row per input inside the green box, every one a match, and the reminder
+    // that a pass is not proof.
     const rows = await page.locator('.nonce-check .sig-same').count();
     if (rows !== session.summary.num_inputs) {
       fail(where, `${label}: ${rows} matching rows for ${session.summary.num_inputs} inputs`);
+    }
+    if (!/not proof/.test(verdict)) fail(where, `${label}: the pass has no "not proof" note`);
+    // The full signatures, one r and s pair per input, behind a toggle
+    await page.click('.nonce-check .sig-full summary').catch(() => {});
+    const full = await page.locator('.nonce-check .sig-full-hex').allTextContents();
+    if (full.length !== session.summary.num_inputs
+        || !full.every((t) => /^r[0-9a-f]{64}s[0-9a-f]{64}$/.test(t.replace(/\s+/g, '')))) {
+      fail(where, `${label}: ${full.length} full signatures for ${session.summary.num_inputs} inputs`);
     }
     await page.evaluate(() => clearInterval(window.__scanTimer));
     if (SHOT_DIR) {
@@ -416,21 +475,127 @@ async function runFreshKeyCheck(ctx) {
     }
   }
 
-  // Turning mempool.space off makes a new key with the page's own estimate, and no
-  // request goes out for it.
+  // Turning mempool.space off again makes a new key with the page's own estimate, and
+  // no request goes out for it.
   {
     const before = await page.evaluate(() => window.__freshSession().id);
-    const requests = tipRequests;
-    await page.click('.fresh-options summary');
+    const requests = mempoolRequests;
     await page.uncheck('#fresh-mempool');
     await page.waitForFunction((b) => window.__freshSession().id !== b, before,
       { timeout: 30000 }).catch(() => fail(where, 'turning mempool.space off made no new key'));
     const session = await page.evaluate(() => window.__freshSession());
-    if (tipRequests !== requests) fail(where, 'mempool.space was asked with the option off');
-    if (session.tip_height === LIVE_TIP) fail(where, 'the estimate used the live height');
-    await page.check('#fresh-mempool');
-    await page.waitForFunction(() => window.__freshSession().tip_height === 978123,
-      null, { timeout: 30000 }).catch(() => fail(where, 'turning mempool.space back on'));
+    if (mempoolRequests !== requests) fail(where, 'mempool.space was asked with the switch off');
+    if (session.tip_height === LIVE_TIP || session.live_fees) {
+      fail(where, 'the key made with the switch off used live values');
+    }
+    if (await switchOnNextVisit(ctx)) fail(where, 'the browser forgot the switch was off');
+  }
+
+  // More options: each setting fixed there shapes the next key, a bad amount is
+  // refused in place, and Random hands a setting back to chance.
+  {
+    const newKeyAfter = async (action, what) => {
+      const before = await page.evaluate(() => window.__freshSession().id);
+      await action();
+      await page.waitForFunction((b) => window.__freshSession().id !== b, before,
+        { timeout: 30000 }).catch(() => fail(where, `${what} made no new key`));
+      return page.evaluate(() => window.__freshSession());
+    };
+    await page.click('.fresh-options summary');
+    await newKeyAfter(() => page.selectOption('#fresh-opt-inputs', { label: '2' }), 'Inputs');
+    await newKeyAfter(() => page.selectOption('#fresh-opt-recipients', { label: '2' }), 'Recipients');
+    await newKeyAfter(() => page.selectOption('#fresh-opt-change', { label: 'No, spend everything' }), 'Change');
+    await newKeyAfter(() => page.selectOption('#fresh-opt-index_range', { label: '200 to 1,999' }), 'Address index');
+    const session = await newKeyAfter(async () => {
+      await page.fill('#fresh-opt-amount', '0.5');
+      await page.press('#fresh-opt-amount', 'Enter');
+      await page.locator('#fresh-opt-amount').blur();
+    }, 'Amount sent');
+    const external = session.summary.outputs.filter((o) => o.kind === 'external');
+    const sent = external.reduce((t, o) => t + o.value, 0);
+    if (session.summary.num_inputs !== 2 || external.length !== 2 || sent !== 50000000
+        || !session.full_spend || external.length !== session.summary.outputs.length) {
+      fail(where, `More options not applied: ${session.summary.num_inputs} inputs, `
+        + `${external.length} recipients, ${sent} sats sent, full spend ${session.full_spend}`);
+    } else {
+      console.log('  fresh More options    -> 2 inputs, 2 recipients, 0.5 BTC, no change');
+    }
+    // A typed fee rate is the rate the transaction pays, to the msat/vB
+    const rated = await newKeyAfter(async () => {
+      await page.fill('#fresh-opt-fee_rate', '2.5');
+      await page.locator('#fresh-opt-fee_rate').blur();
+    }, 'Fee rate');
+    if (rated.fee_rate !== 2500) fail(where, `fee rate 2.5 sat/vB came out as ${rated.fee_rate} msat/vB`);
+    await page.fill('#fresh-opt-fee_rate', '0.05');
+    await page.locator('#fresh-opt-fee_rate').blur();
+    await page.waitForTimeout(300);
+    if (!(await page.isVisible('#fresh-opt-fee_rate ~ .fresh-amount-error'))) {
+      fail(where, 'a fee rate under 0.1 sat/vB shows no error');
+    }
+    await page.fill('#fresh-opt-fee_rate', '');
+    await newKeyAfter(() => page.locator('#fresh-opt-fee_rate').blur(), 'Clearing the fee rate');
+    const id = (await page.evaluate(() => window.__freshSession())).id;
+    await page.fill('#fresh-opt-amount', '0.00001');
+    await page.locator('#fresh-opt-amount').blur();
+    await page.waitForTimeout(300);
+    if (!(await page.isVisible('#fresh-opt-amount ~ .fresh-amount-error'))) {
+      fail(where, 'a too-small amount shows no error');
+    }
+    if ((await page.evaluate(() => window.__freshSession().id)) !== id) {
+      fail(where, 'a too-small amount made a new key');
+    }
+    await page.fill('#fresh-opt-amount', '');
+    await newKeyAfter(() => page.locator('#fresh-opt-amount').blur(), 'Clearing the amount');
+
+    // A passphrase: step 2 says to type it on the device, the words table shows both
+    // fingerprints, and a device that adds it signs to an exact match.
+    const PASS = 'Test "pass" phrase ~1';
+    const withPass = await newKeyAfter(async () => {
+      await page.fill('#fresh-opt-passphrase', PASS);
+      await page.locator('#fresh-opt-passphrase').blur();
+    }, 'Passphrase');
+    const seedHint = (await page.textContent('#seed-hint')) || '';
+    const words = (await page.textContent('#seed-words')) || '';
+    if (withPass.passphrase !== PASS || !seedHint.includes(`“${PASS}”`)
+        || !seedHint.includes('BIP-39 Passphrase')
+        || withPass.base_fingerprint === withPass.master_fingerprint
+        || !words.includes(withPass.base_fingerprint)
+        || !words.includes(withPass.master_fingerprint)) {
+      fail(where, 'passphrase: not in the session, the step 2 hint, or the fingerprints');
+    } else {
+      let signed = null;
+      try {
+        signed = signLikeADevice(withPass.mnemonic, withPass.psbt_base64, withPass.network, PASS);
+      } catch (e) {
+        fail(where, `passphrase: ${e.message}`);
+      }
+      if (signed) {
+        await playIntoFakeCamera(page, signed);
+        await page.click('#scan-start');
+        await page.waitForSelector('#scan-result:not([hidden])', { timeout: 30000 })
+          .catch(() => fail(where, 'passphrase: no verdict within 30s'));
+        const verdict = ((await page.textContent('#scan-result').catch(() => '')) || '')
+          .replace(/\s+/g, ' ').trim();
+        if (!/exact match/i.test(verdict)) {
+          fail(where, `passphrase: expected an exact match; got "${verdict.slice(0, 120)}"`);
+        } else {
+          console.log('  fresh passphrase      -> exact match');
+        }
+        await page.evaluate(() => clearInterval(window.__scanTimer));
+      }
+    }
+    if (!(await page.isVisible('.fresh-options[open]'))) await page.click('.fresh-options summary');
+    await page.fill('#fresh-opt-passphrase', 'café');
+    await page.locator('#fresh-opt-passphrase').blur();
+    await page.waitForTimeout(300);
+    if (!(await page.locator('#fresh-opt-passphrase + .fresh-amount-error').isVisible())) {
+      fail(where, 'a passphrase the device cannot type shows no error');
+    }
+    await page.fill('#fresh-opt-passphrase', '');
+    await newKeyAfter(() => page.locator('#fresh-opt-passphrase').blur(), 'Clearing the passphrase');
+    for (const key of ['inputs', 'recipients', 'change', 'index_range']) {
+      await newKeyAfter(() => page.selectOption(`#fresh-opt-${key}`, { label: 'Random' }), `Random ${key}`);
+    }
   }
 
   // A tampered device: a new key, input 1 re-signed with another nonce. The alarm
@@ -439,7 +604,7 @@ async function runFreshKeyCheck(ctx) {
     const before = await page.evaluate(() => window.__freshSession().id);
     await page.click('#fresh-new');
     await page.waitForFunction((b) => window.__freshSession().id !== b, before,
-      { timeout: 30000 }).catch(() => fail(where, 'New key made no new key'));
+      { timeout: 30000 }).catch(() => fail(where, 'the new test button made no new test'));
     await page.waitForTimeout(500);
     const session = await page.evaluate(() => window.__freshSession());
     let tampered = null;
@@ -457,6 +622,11 @@ async function runFreshKeyCheck(ctx) {
       const verdict = ((await page.textContent('#scan-result').catch(() => '')) || '')
         .replace(/\s+/g, ' ').trim();
       const differ = await page.locator('.sig-alarm .sig-differ').count();
+      // A differing signature shows in full next to the expected one
+      const pairs = await page.locator('.sig-alarm .sig-full-hex').count();
+      if (pairs !== session.summary.num_inputs + 1) {
+        fail(where, `tampered: ${pairs} full signatures, expected ${session.summary.num_inputs + 1}`);
+      }
       const same = await page.locator('.sig-alarm .sig-same').count();
       if (!/signature mismatch/i.test(verdict) || differ !== 1
           || same !== session.summary.num_inputs - 1) {
@@ -471,15 +641,20 @@ async function runFreshKeyCheck(ctx) {
   }
 
   // Leaving the check puts the demo transaction back.
+  const checkTitle = (await page.textContent('#scenario-title')) || '';
   await page.click('#home');
   await page.click('[data-goto="sign"]');
   await page.waitForTimeout(500);
   const title = (await page.textContent('#scenario-title')) || '';
-  if (/random test key/i.test(title)) fail(where, 'the demo signing view still shows the test key');
+  if (title === checkTitle) fail(where, 'the demo signing view still shows the test transaction');
+  if (await page.isVisible('#fresh-new')) fail(where, 'the new-test button shows on the demo');
   // The check's words must not leak into the demo either.
   if (await page.isVisible('#check-intro')) fail(where, 'the check intro shows on the demo');
   const demoTx = (await page.textContent('#tx-title')).trim();
   if (demoTx !== 'Scan the transaction') fail(where, `demo step 1 reads "${demoTx}"`);
+  if (await page.isVisible('#step-setup')) fail(where, 'the check setup step shows on the demo');
+  const demoNum = await page.textContent('#step-tx .step-num');
+  if (demoNum !== '1') fail(where, `the demo transaction step is numbered ${demoNum}`);
   if (await page.isHidden('#open-picker')) fail(where, '"Change" did not come back after the check');
   await page.close();
 }

@@ -364,10 +364,12 @@ const state = {
   // toggle so the sets stay isolated. Holds the set of enabled PR ids.
   showPR: new Set(),
   // The fresh-key check (mode `check`): single sig or multisig, the script type (and
-  // the last one picked for each), the current session and the seed sheet built from
-  // it, and the demo transaction and SeedQR format to put back on the way out.
+  // the last one picked for each), the settings fixed under More options (anything
+  // absent is random), the current session and the seed sheet built from it, and the
+  // demo transaction and SeedQR format to put back on the way out.
   fresh: { sigType: 'single-sig', scriptType: 'P2WPKH',
            lastType: { 'single-sig': 'P2WPKH', multisig: 'P2WSH' },
+           options: {},
            session: null, entry: null, seed: null, data: null, demo: null,
            demoSeedVariant: null },
 };
@@ -1049,13 +1051,19 @@ async function renderSeedStep() {
   const multi = seeds.length > 1;
   // Stage direction: what the person would actually be doing at this point.
   // The check is for people on their own and new to this, so it says what a SeedQR
-  // is before showing one: the demo has someone at the table to explain.
+  // is before showing one: the demo has someone at the table to explain. A test key
+  // with a passphrase also needs the passphrase typed on the device.
+  const passphrase = state.scenario.fresh ? state.fresh.seed.passphrase : '';
   $('seed-hint').textContent = state.scenario.fresh
     ? 'A SeedQR is a seed phrase drawn as a QR code. Scanning one is much faster and '
       + 'easier than typing all 12 or 24 words into the SeedSigner. A real SeedQR is '
       + 'always drawn by hand. This page simulates a hand-drawn SeedQR on paper. It '
       + 'holds your test key: use it for this test only, never for real bitcoin. '
       + 'Scan it with your SeedSigner.'
+      + (passphrase
+        ? ` Then choose "BIP-39 Passphrase" on your SeedSigner and type the passphrase `
+          + `you set: “${passphrase}”.`
+        : '')
     : multi
       ? `You retrieve your handmade SeedQR. ${state.scenario.threshold}-of-${seeds.length} `
         + `multisig, sign with any ${state.scenario.threshold}, one at a time.`
@@ -1092,6 +1100,9 @@ async function renderSeedStep() {
     <div class="words" style="grid-template-rows: repeat(${wordRows}, auto)">${words}</div>
     <table class="kv" style="margin-top:10px">
       <tr><th>Master fingerprint</th><td class="mono">${data.master_fingerprint}</td></tr>
+      ${data.passphrase_fingerprint
+        ? `<tr><th>With passphrase</th><td class="mono">${data.passphrase_fingerprint}</td></tr>`
+        : ''}
     </table>`;
 }
 
@@ -1405,7 +1416,33 @@ function checkSigList() {
       + `<span class="sig-mark">${same ? '✓' : '✗'}</span>Input ${i + 1}`
       + `<span class="sig-hex">${short}</span></li>`;
   });
-  return `<ul class="sig-list">${rows.join('')}</ul>`;
+  return `<ul class="sig-list">${rows.join('')}</ul>${fullSigDetails()}`;
+}
+
+/* The same signatures in full, closed by default: r and s, the parts the list above
+   shortens. Where a signature differs, the expected one follows it. */
+function fullSigDetails() {
+  const halves = (scheme, sigHex) => {
+    const rs = sigCore({ scheme, sigHex });
+    return `<div class="sig-full-hex"><span>r</span><span>${rs.slice(0, 64)}</span>`
+      + `<span>s</span><span>${rs.slice(64)}</span></div>`;
+  };
+  const items = [];
+  collected.inputs.forEach((perInput, i) => {
+    const sig = [...perInput.values()][0];
+    if (!sig) return;
+    if (sig.identical === false && sig.signature) {
+      items.push(`<p class="sig-full-label">Input ${i + 1}, your SeedSigner's signature</p>`
+        + halves(sig.scheme, sig.sigHex)
+        + `<p class="sig-full-label">Input ${i + 1}, expected signature</p>`
+        + halves(sig.scheme, sig.signature));
+    } else {
+      items.push(`<p class="sig-full-label">Input ${i + 1}</p>${halves(sig.scheme, sig.sigHex)}`);
+    }
+  });
+  if (!items.length) return '';
+  return `<details class="sig-full"><summary>Show the full signatures</summary>`
+    + `${items.join('')}</details>`;
 }
 
 /* A signature's own bytes, r then s, as hex. A DER signature opens with the same
@@ -1425,6 +1462,8 @@ function sigCore(sig) {
 const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
   'eight', 'nine', 'ten'];
 const numWord = (n) => NUM_WORDS[n] || String(n);
+// "Both" for two, as "All two" is not English
+const allOf = (n) => (n === 2 ? 'Both' : `All ${numWord(n)}`);
 
 /* "This transaction has three inputs, each of which requires its own signature." */
 function inputsSentence(n) {
@@ -1497,7 +1536,7 @@ function renderScanResult(report) {
     detail = state.scenario.fresh
       ? `${inputsSentence(n)} ${n === 1
         ? 'Your SeedSigner\'s signature is valid, but it is not'
-        : `All ${numWord(n)} of your SeedSigner's signatures are valid, but ${differ === n
+        : `${allOf(n)} of your SeedSigner's signatures are valid, but ${differ === n
           ? 'none of them is' : `${numWord(differ)} ${differ === 1 ? 'is' : 'are'} not`}`}
         what an honest SeedSigner makes with this key:`
       : `${differ === 1 ? 'One signature is' : `${differ} signatures are`} valid,
@@ -1570,11 +1609,15 @@ function renderScanResult(report) {
     callout = `<div class="nonce-check">
          <strong>✓ Exact match</strong>
          <p>${inputsSentence(n)} ${all
-           ? (n === 1 ? 'The signature is' : `All ${numWord(n)} signatures are`)
+           ? (n === 1 ? 'The signature is' : `${allOf(n)} signatures are`)
            : `The ${numWord(compared)} ${compared === 1 ? 'signature' : 'signatures'} so `
              + `far ${compared === 1 ? 'is' : 'are'}`} exactly what this test expected:</p>
          ${checkSigList()}
-         ${all ? '<p>Your SeedSigner passed this test.</p>' : ''}
+         ${all ? `<p>Your SeedSigner passed this test.</p>
+           <p>Passing the test is good news, but it is not proof. A tampered SeedSigner
+             could sign honestly most of the time and cheat only now and then. Run the
+             test again from time to time, and again after every software update.</p>`
+           : ''}
        </div>`;
   } else if (exact) {
     callout = `<div class="nonce-check">
@@ -2049,52 +2092,83 @@ const FRESH_TYPES = {
   ],
 };
 
-/* The current block height, which the test transaction's locktime follows: Sparrow
-   sets every transaction's locktime to the tip. From mempool.space unless the visitor
-   turned that off, otherwise estimated from a known block at ten minutes per block. A
-   SeedSigner has no clock, so it cannot tell a close estimate from the real height. */
+/* The current block height and fee rates. Sparrow sets every transaction's locktime
+   to the tip and, by default, takes its fee rates from mempool.space. Both come from
+   mempool.space only when the visitor turns that on; otherwise the height is
+   estimated from a known block at ten minutes per block, and the fee rate is drawn
+   over a realistic range. A SeedSigner has no clock, so it cannot tell a close
+   estimate from the real height. */
 const CHAIN_ANCHOR = { height: 978085, time: 1795964822 };   // mempool.space, 2026-11-29
 const TIP_URL = 'https://mempool.space/api/blocks/tip/height';
+const FEES_URL = 'https://mempool.space/api/v1/fees/precise';
 const MEMPOOL_PREF = 'testqrs.mempool';
-let tipCache = null;
+let chainCache = null;
 
 function estimatedTip() {
   const elapsed = Math.max(0, Date.now() / 1000 - CHAIN_ANCHOR.time);
   return CHAIN_ANCHOR.height + Math.floor(elapsed / 600);
 }
 
-/* On unless turned off, and the choice is remembered, so someone who turns it off
-   does not send the request again on their next visit. */
+/* Off unless turned on, and the choice is remembered. Earlier versions stored only
+   "off", so a visitor who never touched the switch starts with it off. */
 function useMempool() {
-  try { return localStorage.getItem(MEMPOOL_PREF) !== 'off'; } catch (e) { return true; }
+  try { return localStorage.getItem(MEMPOOL_PREF) === 'on'; } catch (e) { return false; }
 }
 
 function setUseMempool(on) {
   try {
-    if (on) localStorage.removeItem(MEMPOOL_PREF); else localStorage.setItem(MEMPOOL_PREF, 'off');
+    if (on) localStorage.setItem(MEMPOOL_PREF, 'on'); else localStorage.removeItem(MEMPOOL_PREF);
   } catch (e) { /* storage blocked: the choice lasts until the page closes */ }
-  tipCache = null;
+  chainCache = null;
 }
 
-async function chainTip() {
-  const estimate = estimatedTip();
-  if (!useMempool()) return estimate;
-  if (tipCache && Date.now() - tipCache.at < 10 * 60 * 1000) return tipCache.height;
+async function fetchText(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
-    const res = await fetch(TIP_URL, { signal: ctrl.signal, cache: 'no-store',
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store',
       credentials: 'omit', referrerPolicy: 'no-referrer' });
+    return res.ok ? (await res.text()).trim() : null;
+  } finally {
     clearTimeout(timer);
-    const text = (await res.text()).trim();
-    const height = /^\d{1,8}$/.test(text) ? Number(text) : NaN;
-    // Only a sensible answer: past the known block and not far past the estimate
-    if (res.ok && height >= CHAIN_ANCHOR.height && height <= estimate + 5000) {
-      tipCache = { height, at: Date.now() };
-      return height;
-    }
-  } catch (e) { /* offline, blocked, or refused: estimate instead */ }
-  return estimate;
+  }
+}
+
+/* mempool.space's five rates (sat/vB, three decimals) as whole msat/vB, or null for
+   any answer that is not five sensible, ordered numbers. */
+function parseFeeRates(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch (e) { return null; }
+  const names = { fastest: 'fastestFee', half_hour: 'halfHourFee', hour: 'hourFee',
+                  economy: 'economyFee', minimum: 'minimumFee' };
+  const rates = {};
+  for (const [key, name] of Object.entries(names)) {
+    const v = raw && raw[name];
+    if (typeof v !== 'number' || !(v > 0) || v > 10000) return null;
+    rates[key] = Math.max(1, Math.round(v * 1000));
+  }
+  const order = ['fastest', 'half_hour', 'hour', 'economy', 'minimum'];
+  for (let i = 1; i < order.length; i++) {
+    if (rates[order[i]] > rates[order[i - 1]]) return null;
+  }
+  return rates;
+}
+
+/* { tipHeight, feeRates }: feeRates is null when mempool.space is off or did not
+   answer, and the session then draws its own. */
+async function chainState() {
+  const estimate = estimatedTip();
+  if (!useMempool()) return { tipHeight: estimate, feeRates: null };
+  if (chainCache && Date.now() - chainCache.at < 10 * 60 * 1000) return chainCache.state;
+  const [tipText, feesText] = await Promise.all([
+    fetchText(TIP_URL).catch(() => null), fetchText(FEES_URL).catch(() => null)]);
+  const height = tipText && /^\d{1,8}$/.test(tipText) ? Number(tipText) : NaN;
+  // Only a sensible answer: past the known block and not far past the estimate
+  const live = height >= CHAIN_ANCHOR.height && height <= estimate + 5000;
+  const state = { tipHeight: live ? height : estimate,
+                  feeRates: feesText ? parseFeeRates(feesText) : null };
+  if (live || state.feeRates) chainCache = { state, at: Date.now() };
+  return state;
 }
 
 let freshkeyPromise = null;
@@ -2120,8 +2194,8 @@ function freshEntry(ssqr, s) {
   return {
     id: s.id,
     fresh: true,
-    title: `Random test key · ${s.script_label}`
-      + (multisig ? ` · ${s.threshold}-of-${s.cosigners} multisig` : ''),
+    // No title above the test transaction's QR: the kind of wallet is set in step 1
+    title: '',
     blurb: multisig
       ? 'The test key, the other cosigners\' keys, the amounts, and the coins being '
         + 'spent were all made up just now.'
@@ -2173,7 +2247,11 @@ function freshSeed(ssqr, s) {
     marker: randomMarker(state.fresh.seed && state.fresh.seed.marker),
     mnemonic: s.mnemonic,
     words: s.words,
-    master_fingerprint: s.master_fingerprint,
+    // The fingerprint of the SeedQR alone, as SeedSigner shows it before a passphrase
+    // is added, and the one with the passphrase, which signs
+    master_fingerprint: s.base_fingerprint,
+    passphrase: s.passphrase,
+    passphrase_fingerprint: s.passphrase ? s.master_fingerprint : null,
     standard: { payload: s.standard_digits, qr: single(ssqr.qrEncode(s.standard_digits)) },
     compact: { payload_hex: s.entropy_hex,
                qr: single(ssqr.qrEncodeBytes(bytesFromHex(s.entropy_hex))) },
@@ -2181,14 +2259,58 @@ function freshSeed(ssqr, s) {
 }
 
 let freshToken = 0;
+/* A replaced test is easy to miss when the transaction QR was off screen (on a phone
+   it sits below the settings), since the spinner went unseen. So a QR that was out of
+   view flashes once when it comes into view. The first test of a visit is not
+   announced. */
+let freshFlashWatch = null;
+function announceNewTest(wasInView) {
+  if (freshFlashWatch) freshFlashWatch.disconnect();
+  freshFlashWatch = null;
+  const card = document.querySelector('#qr-stage .qr-card');
+  card.classList.remove('fresh-flash');
+  if (wasInView) return;
+  freshFlashWatch = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    freshFlashWatch.disconnect();
+    freshFlashWatch = null;
+    void card.offsetWidth;                       // restart the animation
+    card.classList.add('fresh-flash');
+    setTimeout(() => card.classList.remove('fresh-flash'), 1600);
+  }, { threshold: 0.5 });
+  freshFlashWatch.observe(card);
+}
+
+function qrInView() {
+  const r = document.querySelector('#qr-stage .qr-card').getBoundingClientRect();
+  return r.height > 0 && r.bottom > r.height / 2 && r.top < window.innerHeight - r.height / 2;
+}
+
+/* While a new test is being made, a spinner stands in for the transaction QR, for at
+   least 0.3 seconds so it registers even when the work is quick. (The SeedQR sheet
+   needs none: a new test key comes in a new ink color.) */
+const REGENERATING_MIN_MS = 300;
+function setRegenerating(on) {
+  document.querySelector('#qr-stage .qr-card').classList.toggle('regenerating', on);
+}
+
 async function newFreshKey() {
   const token = ++freshToken;
-  $('scenario-title').textContent = 'Making a random test key…';
+  const replacing = Boolean(state.fresh.session);
+  const started = performance.now();
+  const wasInView = qrInView();
+  $('scenario-title').textContent = '';
   $('fresh-new').disabled = true;
+  setRegenerating(true);
   try {
-    const [fk, ssqr, tipHeight] = await Promise.all([loadFreshkey(), loadSsqr(), chainTip()]);
+    const [fk, ssqr, chain] = await Promise.all([loadFreshkey(), loadSsqr(), chainState()]);
+    const options = { ...state.fresh.options };
+    if (state.fresh.sigType !== 'multisig') delete options.policy;
+    if (chain.feeRates) options.fee_rates = chain.feeRates;
     const session = await fk.newSession({ scriptType: state.fresh.scriptType, network: 'main',
-                                          tipHeight });
+                                          tipHeight: chain.tipHeight, options });
+    const wait = REGENERATING_MIN_MS - (performance.now() - started);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     if (token !== freshToken || state.mode !== 'check') return;   // superseded
     state.fresh.session = session;
     state.fresh.entry = freshEntry(ssqr, session);
@@ -2198,11 +2320,15 @@ async function newFreshKey() {
     state.seedVariant = session.seedqr;
     renderFreshTxHint();
     await applyScenario(state.fresh.entry, state.fresh.data);
+    if (replacing && token === freshToken) announceNewTest(wasInView || qrInView());
   } catch (err) {
     console.error(err);
-    if (token === freshToken) $('scenario-title').textContent = `Could not make a key: ${err.message}`;
+    if (token === freshToken) $('scenario-title').textContent = `Could not make a test: ${err.message}`;
   } finally {
-    if (token === freshToken) $('fresh-new').disabled = false;
+    if (token === freshToken) {
+      $('fresh-new').disabled = false;
+      setRegenerating(false);
+    }
   }
 }
 
@@ -2211,8 +2337,9 @@ const TX_HINT = 'Wallet software like Sparrow builds the transaction and shows i
 function setCheckChrome(on) {
   $('open-picker').hidden = on;
   $('fresh-new').hidden = !on;
-  $('fresh-controls').hidden = !on;
+  $('step-setup').hidden = !on;
   $('check-intro').hidden = !on;
+  renumberSteps('view-sign');
   // Here the page, not a wallet, made the transaction up, and the steps say "test"
   // so nobody takes either for the real thing.
   $('tx-title').textContent = on ? 'Scan the test transaction' : 'Scan the transaction';
@@ -2226,14 +2353,150 @@ function setCheckChrome(on) {
    the SeedSigner warns about that, so the hint says the warning is expected. */
 function renderFreshTxHint() {
   const s = state.fresh.session;
-  $('tx-hint').textContent = 'This is a new, random, fake transaction. Your SeedSigner '
-    + 'signs it with the test key from step 2. There is no real bitcoin in this '
-    + 'transaction. The test key does not secure any bitcoin either. Scan the test '
-    + 'transaction with your SeedSigner.'
+  $('tx-hint').textContent = 'This is a new, random, fake transaction. There is no real '
+    + 'bitcoin in this transaction.'
     + (s && s.full_spend
       ? ' This test transaction spends everything and has no change, so your '
         + 'SeedSigner will warn "Full Spend!". That warning is expected: continue past it.'
       : '');
+}
+
+/* More options: each setting starts at Random (the passphrase at none), and fixing one
+   makes a new key with it. The test key's settings come first, then the test
+   transaction's. Values are what freshkey.session takes; the multisig policy shows
+   only for multisig. */
+const countChoices = (n) => Array.from({ length: n }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
+const FRESH_OPTIONS = [
+  { heading: 'Test key' },
+  { key: 'words', label: 'Mnemonic length',
+    choices: [{ value: 12, label: '12 words' }, { value: 24, label: '24 words' }] },
+  { key: 'passphrase', label: 'Passphrase', text: true },
+  { key: 'policy', label: 'Multisig', multisig: true,
+    choices: [{ value: [2, 3], label: '2 of 3' }, { value: [3, 5], label: '3 of 5' }] },
+  { heading: 'Test transaction' },
+  { key: 'inputs', label: 'Inputs', choices: countChoices(6) },
+  { key: 'recipients', label: 'Recipients', choices: countChoices(3) },
+  { key: 'change', label: 'Change',
+    choices: [{ value: true, label: 'Yes' }, { value: false, label: 'No, spend everything' }] },
+  { key: 'amount', label: 'Amount sent',
+    number: { unit: 'BTC', places: 8, min: 10000, max: 21000000 * 1e8,
+              error: 'From 0.0001 to 21,000,000 BTC, or leave it empty for random.' } },
+  { key: 'fee_rate', label: 'Fee rate',
+    number: { unit: 'sat/vB', places: 3, min: 100, max: 1000000, live: true,
+              error: 'From 0.1 to 1,000 sat/vB, or leave it empty.' } },
+  { key: 'index_range', label: 'Address index',
+    choices: [{ value: [0, 19], label: '0 to 19' }, { value: [20, 199], label: '20 to 199' },
+              { value: [200, 1999], label: '200 to 1,999' }] },
+];
+/* A typed decimal as a whole number of its smallest unit (sats for BTC, msat/vB for
+   sat/vB), without floating point, or null for anything else or too many decimals. */
+function parseFixed(text, places) {
+  const t = text.trim().replace(/,/g, '');
+  if (!new RegExp(`^\\d*(\\.\\d{0,${places}})?$`).test(t) || t === '' || t === '.') return null;
+  const [whole, frac = ''] = t.split('.');
+  return Number(whole || '0') * 10 ** places + Number((frac + '0'.repeat(places)).slice(0, places));
+}
+
+function setFreshOption(key, value) {
+  if (value === null || value === undefined) delete state.fresh.options[key];
+  else state.fresh.options[key] = value;
+  resetScanUi();
+  newFreshKey();
+}
+
+function renderFreshOptions() {
+  const grid = $('fresh-option-grid');
+  grid.innerHTML = '';
+  for (const opt of FRESH_OPTIONS) {
+    if (opt.heading) {
+      const h = document.createElement('h3');
+      h.className = 'fresh-option-group';
+      h.textContent = opt.heading;
+      grid.appendChild(h);
+      continue;
+    }
+    if (opt.multisig && state.fresh.sigType !== 'multisig') continue;
+    const id = `fresh-opt-${opt.key}`;
+    const label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = opt.label;
+    grid.appendChild(label);
+    const current = state.fresh.options[opt.key];
+    if (opt.number) {
+      // A typed number in opt.number.unit, kept as a whole number of its smallest
+      // unit. Empty means random, or for the fee rate, mempool.space's when that is on.
+      const num = opt.number;
+      const wrap = document.createElement('div');
+      wrap.className = 'fresh-amount';
+      const input = document.createElement('input');
+      input.id = id;
+      input.type = 'text';
+      input.inputMode = 'decimal';
+      input.autocomplete = 'off';
+      input.placeholder = num.live && useMempool() ? 'From mempool.space' : 'Random';
+      if (current) input.value = String(current / 10 ** num.places);
+      const unit = document.createElement('span');
+      unit.textContent = num.unit;
+      const error = document.createElement('small');
+      error.className = 'fresh-amount-error';
+      error.hidden = true;
+      error.textContent = num.error;
+      input.addEventListener('change', () => {
+        const text = input.value.trim();
+        const value = text ? parseFixed(text, num.places) : null;
+        const ok = !text || (value !== null && value >= num.min && value <= num.max);
+        error.hidden = ok;
+        input.setAttribute('aria-invalid', String(!ok));
+        if (ok && value !== (state.fresh.options[opt.key] ?? null)) setFreshOption(opt.key, value);
+      });
+      wrap.append(input, unit, error);
+      grid.appendChild(wrap);
+      continue;
+    }
+    if (opt.text) {
+      // A BIP39 passphrase, typed on the SeedSigner in step 2, so only what its
+      // keyboard has: printable ASCII, space included. Shown in clear: it guards
+      // nothing but a test key.
+      const wrap = document.createElement('div');
+      wrap.className = 'fresh-amount';
+      const input = document.createElement('input');
+      input.id = id;
+      input.type = 'text';
+      input.maxLength = 100;
+      input.autocomplete = 'off';
+      input.autocapitalize = 'off';
+      input.spellcheck = false;
+      input.placeholder = 'None';
+      if (current) input.value = current;
+      const error = document.createElement('small');
+      error.className = 'fresh-amount-error';
+      error.hidden = true;
+      error.textContent = 'Only characters a SeedSigner can type: A to Z, a to z, 0 to 9, '
+        + 'spaces, and symbols.';
+      input.addEventListener('change', () => {
+        const ok = /^[\x20-\x7e]*$/.test(input.value);
+        error.hidden = ok;
+        input.setAttribute('aria-invalid', String(!ok));
+        const value = input.value || null;
+        if (ok && value !== (state.fresh.options[opt.key] ?? null)) setFreshOption(opt.key, value);
+      });
+      wrap.append(input, error);
+      grid.appendChild(wrap);
+      continue;
+    }
+    const select = document.createElement('select');
+    select.id = id;
+    select.appendChild(new Option('Random', ''));
+    opt.choices.forEach((c, i) => {
+      const o = new Option(c.label, String(i));
+      if (current !== undefined && JSON.stringify(c.value) === JSON.stringify(current)) o.selected = true;
+      select.appendChild(o);
+    });
+    select.addEventListener('change', () => {
+      setFreshOption(opt.key, select.value === '' ? null : opt.choices[Number(select.value)].value);
+    });
+    grid.appendChild(select);
+  }
 }
 
 /* Single sig or multisig, then the script type. Switching either makes a new key;
@@ -2260,9 +2523,11 @@ function renderFreshSeg() {
   mempool.checked = useMempool();
   mempool.onchange = () => {
     setUseMempool(mempool.checked);
+    renderFreshOptions();        // the fee rate's placeholder names the source
     resetScanUi();
     newFreshKey();
   };
+  renderFreshOptions();
 }
 
 async function enterCheck() {
@@ -2281,6 +2546,7 @@ async function enterCheck() {
 async function leaveCheck() {
   setCheckChrome(false);
   freshToken++;                 // drop a key still being made
+  setRegenerating(false);
   if (state.fresh.demoSeedVariant) state.seedVariant = state.fresh.demoSeedVariant;
   const demo = state.fresh.demo;
   if (demo) await applyScenario(demo.entry, demo.data);

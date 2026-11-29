@@ -247,13 +247,19 @@ on the test side alone. So the test transaction carries every field Sparrow send
 SeedSigner, in Sparrow's byte order (see
 [docs/knowledge/sparrow-psbt-format.md](docs/knowledge/sparrow-psbt-format.md)), and
 the parts a wallet's history decides vary at random over realistic ranges: one to six
-coins at low addresses on both the receive and change branches, worth anywhere from
-0.0001 to 10 BTC each and only as many as the payment needs; one to three recipients
-of varied address types, sometimes a round amount, sometimes no change at all; a fee
-from a realistic fee rate and the transaction's size; a 12- or 24-word key, shown
-first as either SeedQR format. The locktime is the current block height, as Sparrow
-sets it, fetched from mempool.space unless the visitor turns that off under *More
-options*, in which case the page estimates it.
+coins at address indexes up to 1,999 on both the receive and change branches, worth
+anywhere from 0.0001 to 10 BTC each and only as many as the payment needs; one to three
+recipients of varied address types, sometimes a round amount, sometimes no change at
+all; a fee from a fee rate between 0.1 and 50 sat/vB and the transaction's size; a 12-
+or 24-word key, shown first as either SeedQR format. The locktime is the current block
+height, as Sparrow sets it, estimated by the page. A switch, off by default, takes the
+block height and the fee rate from mempool.space instead, as Sparrow does, with the fee
+rate picked the way Sparrow's fee slider picks one. Under *More options* a tester can
+fix any of the random choices: for the test key, 12 or 24 words, a BIP39 passphrase
+(typed on the device; only characters its keyboard has), and the multisig policy; for
+the test transaction, the number of inputs and recipients, whether there is change,
+the amount sent, the fee rate (which overrides mempool.space's), and the address index
+range.
 
 The first choice is single sig (Native SegWit, Taproot, Nested SegWit, or Legacy) or
 multisig (Native SegWit, Nested SegWit, or Legacy; SeedSigner has no taproot
@@ -269,10 +275,11 @@ and the page says so and asks people to run the test again from time to time.
 
 Unlike the demo, this mode is meant for people on their own, many of them new to
 SeedSigner, so it adds the words the demo leaves out: a short introduction on why
-the check matters, what a mismatch means, and why running it is safe; steps titled
-as tests (*Scan the test transaction*, *Load the test key*); and a step-two hint
-that says what a SeedQR is, that the page simulates a hand-drawn one on paper, and
-that the test key is disposable. The result lists each input's signature as its own
+the check matters and what a mismatch means, with how it works and why it is safe to
+run as questions to open; a setup step for the test's settings ahead of the signing
+steps; steps titled as tests (*Scan the test transaction*, *Load the test key*); and
+a hint on the test key's step that says what a SeedQR is, that the page simulates a
+hand-drawn one on paper, and that the test key is disposable. The result lists each input's signature as its own
 row (most people picture a transaction as having one signature), showing r and s
 rather than the DER framing every ECDSA signature shares. Each new key's SeedQR is
 drawn in a random ink color (any hue, darkened to the luminance of the darkest demo

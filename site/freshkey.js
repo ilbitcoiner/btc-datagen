@@ -6,8 +6,8 @@
  * cosigners and the wallet's descriptor), a transaction shaped like one from Sparrow
  * that spends made-up coins to it, and the verification data the scan step checks
  * the device's signatures against. Everything Bitcoin-specific happens in embit, the
- * library a SeedSigner signs with; this file only passes random bytes and the block
- * height in, and JSON out.
+ * library a SeedSigner signs with; this file only passes random bytes, the block
+ * height, and the options in, and JSON out.
  *
  * Nothing is stored. A session lives in the page's memory until the next one
  * replaces it or the tab closes.
@@ -37,17 +37,20 @@ export function preload() { return load(); }
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 /* A new session. `tipHeight` is the current block height, which the locktime
-   follows. `rand` is for tests only: given the same bytes and height, the same
-   session comes back, which is what lets CI hold this build to CPython's output. */
+   follows. `options` holds live fee rates and any setting the visitor fixed (see
+   freshkey.session). `rand` is for tests only: given the same bytes, height, and
+   options, the same session comes back, which is what lets CI hold this build to
+   CPython's output. */
 export async function newSession({ scriptType = 'P2WPKH', network = 'main', tipHeight,
-  rand } = {}) {
+  options = {}, rand } = {}) {
   if (!SCRIPT_TYPES.includes(scriptType)) throw new Error(`unsupported: ${scriptType}`);
   if (!Number.isInteger(tipHeight) || tipHeight < 1) throw new Error('no block height');
   const mp = await load();
   const randomness = rand || crypto.getRandomValues(new Uint8Array(64));
   // Inputs go in as literals: JSON strings are valid Python strings here.
   mp.runPython(`_fresh = json.dumps(freshkey.session(${JSON.stringify(hex(randomness))}, `
-    + `${JSON.stringify(scriptType)}, ${JSON.stringify(network)}, ${tipHeight}))`);
+    + `${JSON.stringify(scriptType)}, ${JSON.stringify(network)}, ${tipHeight}, `
+    + `json.loads(${JSON.stringify(JSON.stringify(options))})))`);
   const session = JSON.parse(mp.globals.get('_fresh'));
   mp.runPython('_fresh = None');
   return session;

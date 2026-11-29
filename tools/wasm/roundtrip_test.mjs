@@ -319,7 +319,7 @@ async function main() {
   for (const c of fixture.fresh || []) {
     const before = problems.length;
     const session = await newSession({ scriptType: c.script_type, network: c.network,
-                                       tipHeight: c.tip_height,
+                                       tipHeight: c.tip_height, options: c.options || {},
                                        rand: hexToBytes(c.rand_hex) });
     if (canonical(session) !== canonical(c.session)) {
       problems.push(`${c.label}: the WASM build's session differs from CPython's`);

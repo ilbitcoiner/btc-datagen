@@ -19,9 +19,10 @@ def mnemonic_from_entropy(entropy: bytes) -> str:
     return bip39.mnemonic_from_bytes(entropy)
 
 
-def root_key(mnemonic: str, network: str) -> bip32.HDKey:
-    """The private root key a device derives from this mnemonic (no passphrase)."""
-    return bip32.HDKey.from_seed(bip39.mnemonic_to_seed(mnemonic),
+def root_key(mnemonic: str, network: str, passphrase: str = "") -> bip32.HDKey:
+    """The private root key a device derives from this mnemonic and BIP39 passphrase
+    (none by default)."""
+    return bip32.HDKey.from_seed(bip39.mnemonic_to_seed(mnemonic, passphrase),
                                  version=NETWORKS[network]["xprv"])
 
 

@@ -24,7 +24,15 @@ is in `sparrow-qr-formats.md`.
   in the `PSBT(WalletTransaction)` constructor, so change can sit anywhere.
 - **Fee = floor(fee rate x vsize)**, with vsize the dummy-signed transaction's weight
   divided by 4 and not rounded (`TransactionParameters.getRequiredFeeAmount`), plus one
-  satoshi at the minimum relay rate.
+  satoshi when the rate is exactly a minimum relay rate: Sparrow's default of 1 sat/vB,
+  or the server's own (`TransactionParameters.isMinRelayRate`).
+- **The fee rate is mempool.space's by default.** Sparrow's default fee source is
+  mempool.space's `/api/v1/fees/precise` (`AppServices`, `FeeRatesSource.MEMPOOL_SPACE`):
+  five rates in sat/vB with up to three decimals, which can be well under 1 sat/vB. The
+  send screen's slider starts at a 4-block target (`SendController.setDefaultFeeRate`),
+  and `getThreeTierFeeRates` maps targets under 3 blocks to the fastest rate, under 6 to
+  the half-hour rate, and under 12 to the hour rate. So an untouched slider sends at
+  the half-hour rate. Longer targets take the server's own estimate.
 - **Change goes to the next unused change address.**
 
 ## The PSBT

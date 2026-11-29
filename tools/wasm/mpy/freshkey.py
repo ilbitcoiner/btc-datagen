@@ -15,7 +15,8 @@ device can see follows what Sparrow sends a SeedSigner, read from Sparrow's sour
 realistic ranges.
 
 Everything is derived from the caller's random bytes (the page passes 64 from
-crypto.getRandomValues) and the block height it passes in, so a session is a pure
+crypto.getRandomValues), the block height, and the options it passes in (live fee
+rates, and any setting the visitor fixed under More options), so a session is a pure
 function of its inputs.
 """
 import binascii
@@ -64,14 +65,47 @@ INPUT_COUNT_WEIGHTS = ((1, 30), (2, 30), (3, 20), (4, 10), (5, 6), (6, 4))
 RECIPIENT_COUNT_WEIGHTS = ((1, 85), (2, 11), (3, 4))
 RECIPIENT_TYPE_WEIGHTS = (("P2WPKH", 40), ("P2TR", 25), ("P2SH", 15),
                           ("P2PKH", 10), ("P2WSH", 10))
-# A larger multisig psbt is a longer QR animation, so multisig caps its input count.
+# A larger multisig psbt is a longer QR animation, so a random multisig shape caps its
+# input count. A count the visitor picks is not capped.
 MAX_MULTISIG_INPUTS = 5
+
+# How many addresses the wallet has used, as the highest address index: a random
+# shape picks one of these ranges and puts its coins anywhere from index 0 up; a range
+# the visitor picks holds every coin and the change address inside it.
+INDEX_RANGES = ([0, 19], [20, 199], [200, 1999])
+INDEX_HIGH_WEIGHTS = ((19, 50), (199, 35), (1999, 15))
+
+# Sparrow's fee rate slider starts at a 4-block target (SendController.setDefaultFeeRate
+# over AppServices.TARGET_BLOCKS_RANGE). How often a sender moves it is a guess: most
+# leave it.
+TARGET_WEIGHTS = ((4, 70), (1, 4), (2, 4), (3, 6), (5, 4), (10, 6), (25, 4), (50, 2))
+
+# Rates are in msat/vB (sat/kvB), integers, so 0.813 sat/vB is 813. Sparrow adds one
+# satoshi to the fee when the rate is exactly a minimum relay rate
+# (TransactionParameters.isMinRelayRate): its default of 1 sat/vB, or the server's own,
+# 0.1 sat/vB where the server relays that low (mempool.space's minimum is 0.1 now).
+MIN_RELAY_RATES = (100, 1000)
 
 # The smallest change Sparrow would make rather than add to the fee. Sparrow's own
 # floor is the cost of creating and later spending the output, a few hundred sats at
 # ordinary fee rates; this stays above it.
 MIN_CHANGE = 1000
 DUST = 546
+# The smallest coin a wallet here holds, as the random coin sizes start at 0.0001 BTC.
+MIN_COIN = 10000
+
+# The amount a visitor may ask to send, in sats: enough that six inputs can each still
+# be larger than the change, and no more than all the bitcoin there will ever be.
+MIN_AMOUNT = 10000
+MAX_AMOUNT = 21000000 * 100000000
+
+# A test passphrase is typed on the device, so a hundred characters is plenty.
+MAX_PASSPHRASE = 100
+
+# A fee rate the visitor types, in msat/vB: from the lowest rate nodes relay (0.1
+# sat/vB) to 1,000 sat/vB, far above any real need.
+MIN_FEE_RATE = 100
+MAX_FEE_RATE = 1000000
 
 # Bytewords, for the descriptor's single-part UR (BCR-2020-012).
 BYTEWORDS = ('ableacidalsoapexaquaarchatomauntawayaxisbackbaldbarnbeltbetabiasbluebody'
@@ -146,6 +180,11 @@ class _Random:
         small ones. Integer-only, unlike a log-uniform float."""
         e = self.randint(lo_exp, hi_exp)
         return self.randint(10 ** e, 10 ** (e + 1) - 1)
+
+    def between(self, lo, hi):
+        """lo..hi inclusive, each decade inside that range as likely as the next."""
+        e = self.randint(len(str(lo)) - 1, len(str(hi)) - 1)
+        return self.randint(max(lo, 10 ** e), min(hi, 10 ** (e + 1) - 1))
 
     def secret(self):
         """A valid secp256k1 secret key."""
@@ -310,8 +349,55 @@ def _weight(wallet, num_inputs, output_scripts):
 
 
 def _fee(rate_msat, weight):
-    """Sparrow's fee: floor(fee rate x vsize), vsize being weight / 4 unrounded."""
-    return rate_msat * weight // 4000
+    """Sparrow's fee: floor(fee rate x vsize), vsize being weight / 4 unrounded, plus
+    one satoshi at a minimum relay rate."""
+    fee = rate_msat * weight // 4000
+    if rate_msat in MIN_RELAY_RATES:
+        fee += 1
+    return fee
+
+
+def _fee_rate(rng, live):
+    """A fee rate as a Sparrow sender would end up with.
+
+    With live rates (mempool.space's /api/v1/fees/precise, which Sparrow uses by
+    default), the slider target picks one the way FeeRatesSource.getThreeTierFeeRates
+    maps them: under 3 blocks the fastest rate, under 6 the half-hour rate, under 12
+    the hour rate. Longer targets take the server's own estimate, which mempool.space
+    does not give, so anything from the minimum rate to the hour rate.
+    """
+    if live is not None:
+        target = rng.weighted(TARGET_WEIGHTS)
+        if target < 3:
+            return live["fastest"]
+        if target < 6:
+            return live["half_hour"]
+        if target < 12:
+            return live["hour"]
+        return rng.randint(live["minimum"], live["hour"])
+    # Without them, anything from 0.1 to 50 sat/vB, the range of recent years
+    roll = rng.randint(1, 100)
+    if roll <= 35:
+        return rng.randint(100, 999)
+    if roll <= 80:
+        return rng.randint(1000, 9999)
+    return rng.randint(10000, 50000)
+
+
+def _split(rng, total, n, floor):
+    """`total` as n coins of varied sizes, each at least `floor`."""
+    spare = total - n * floor
+    weights = [rng.spread(0, 2) for _ in range(n)]
+    whole = 0
+    for w in weights:
+        whole += w
+    values, given = [], 0
+    for w in weights[:-1]:
+        share = spare * w // whole
+        values.append(floor + share)
+        given += share
+    values.append(floor + spare - given)
+    return values
 
 
 # --- previous transactions ----------------------------------------------------------
@@ -587,12 +673,56 @@ def _verify_block(psbt, root, fingerprint_hex):
 
 # --- the session --------------------------------------------------------------------
 
-def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_TIP_HEIGHT):
+def _option(options, key, allowed):
+    """A setting the visitor fixed, or None to leave it random."""
+    value = options.get(key) if options else None
+    if value is None:
+        return None
+    if value not in allowed:
+        raise ValueError("unsupported " + key + ": " + str(value))
+    return value
+
+
+def _typeable(passphrase):
+    """Whether a SeedSigner's passphrase keyboard can type this: its letters, digits,
+    and symbol pages cover printable ASCII, space included."""
+    if not isinstance(passphrase, str) or len(passphrase) > MAX_PASSPHRASE:
+        return False
+    for c in passphrase:
+        if not 0x20 <= ord(c) <= 0x7E:
+            return False
+    return True
+
+
+def _live_rates(options):
+    """mempool.space's five rates in msat/vB, or None when the page has none."""
+    live = options.get("fee_rates") if options else None
+    if live is None:
+        return None
+    for key in ("fastest", "half_hour", "hour", "economy", "minimum"):
+        if not isinstance(live.get(key), int) or live[key] < 1:
+            raise ValueError("bad fee rate: " + key)
+    if not (live["fastest"] >= live["half_hour"] >= live["hour"] >= live["economy"]
+            >= live["minimum"]):
+        raise ValueError("fee rates out of order")
+    return live
+
+
+def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_TIP_HEIGHT,
+            options=None):
     """A new test key and a signable transaction for it, as one JSON-ready dict.
 
     script_type picks single sig (P2WPKH, P2TR, P2SH-P2WPKH, P2PKH) or multisig
     (P2WSH, P2SH-P2WSH, P2SH). tip_height is the current block height, which the
     locktime follows as Sparrow's does.
+
+    options holds what the page fixes instead of leaving to chance, each optional:
+    fee_rates (mempool.space's, in msat/vB: fastest, half_hour, hour, economy,
+    minimum), inputs (1 to 6), recipients (1 to 3), change (True, or False to spend
+    everything), amount (sats sent to the recipients), index_range (one of
+    INDEX_RANGES), words (12 or 24), policy ([2, 3] or [3, 5], multisig only),
+    passphrase (a BIP39 passphrase the device's keyboard can type; none by default),
+    and fee_rate (msat/vB, which overrides fee_rates).
     """
     multisig = script_type in MULTISIG
     if not multisig and script_type not in SINGLE_SIG:
@@ -602,20 +732,46 @@ def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_T
     coin = 0 if network == "main" else 1
     testnet = network != "main"
 
+    live = _live_rates(options)
+    pick_inputs = _option(options, "inputs", (1, 2, 3, 4, 5, 6))
+    pick_recipients = _option(options, "recipients", (1, 2, 3))
+    pick_change = _option(options, "change", (True, False))
+    pick_index = _option(options, "index_range", INDEX_RANGES)
+    pick_words = _option(options, "words", (12, 24))
+    pick_policy = _option(options, "policy", ([2, 3], [3, 5])) if multisig else None
+    amount = options.get("amount") if options else None
+    if amount is not None and not (isinstance(amount, int)
+                                   and MIN_AMOUNT <= amount <= MAX_AMOUNT):
+        raise ValueError("unsupported amount: " + str(amount))
+    passphrase = (options.get("passphrase") if options else None) or ""
+    if not _typeable(passphrase):
+        raise ValueError("a passphrase the SeedSigner keyboard cannot type")
+    pick_rate = options.get("fee_rate") if options else None
+    if pick_rate is not None and not (isinstance(pick_rate, int)
+                                      and MIN_FEE_RATE <= pick_rate <= MAX_FEE_RATE):
+        raise ValueError("unsupported fee rate: " + str(pick_rate))
+
     # --- the test key: 12 or 24 words, and the SeedQR format the page shows first
-    words = 12 if rng.chance(1, 2) else 24
+    words = pick_words or (12 if rng.chance(1, 2) else 24)
     seedqr = "compact" if rng.chance(1, 2) else "standard"
     entropy = rng.take(16 if words == 12 else 32)
     mnemonic = bip39.mnemonic_from_bytes(entropy)
-    root = bip32.HDKey.from_seed(bip39.mnemonic_to_seed(mnemonic), version=net["xprv"])
+    root = bip32.HDKey.from_seed(bip39.mnemonic_to_seed(mnemonic, passphrase),
+                                 version=net["xprv"])
     fingerprint_hex = _hex(root.my_fingerprint)
+    # The fingerprint the SeedQR alone gives, which SeedSigner shows before a
+    # passphrase is added
+    base_fingerprint_hex = fingerprint_hex
+    if passphrase:
+        base_fingerprint_hex = _hex(bip32.HDKey.from_seed(
+            bip39.mnemonic_to_seed(mnemonic), version=net["xprv"]).my_fingerprint)
 
     # --- the wallet: the test key alone, or with made-up cosigners around it at a
     # random place in the keystore order
     keystores = [_keystore(root, script_type, net, coin)]
     threshold, position = 1, 0
     if multisig:
-        threshold, n = rng.weighted(POLICY_WEIGHTS)
+        threshold, n = pick_policy or rng.weighted(POLICY_WEIGHTS)
         position = rng.randint(0, n - 1)
         others = []
         for _ in range(n - 1):
@@ -625,26 +781,32 @@ def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_T
     wallet = {"script_type": script_type, "multisig": multisig, "threshold": threshold,
               "keystores": keystores}
 
-    # --- the wallet's history: how many receive and change addresses it has used
-    next_receive = rng.spread(0, 1)
-    next_change = rng.randint(0, next_receive)
-
     # --- the shape
-    num_inputs = rng.weighted(INPUT_COUNT_WEIGHTS)
-    if multisig:
-        num_inputs = min(num_inputs, MAX_MULTISIG_INPUTS)
-    next_receive = max(next_receive, num_inputs)
-    num_recipients = rng.weighted(RECIPIENT_COUNT_WEIGHTS)
-    full_spend = rng.chance(1, 10)
+    num_inputs = pick_inputs
+    if num_inputs is None:
+        num_inputs = rng.weighted(INPUT_COUNT_WEIGHTS)
+        if multisig:
+            num_inputs = min(num_inputs, MAX_MULTISIG_INPUTS)
+    num_recipients = pick_recipients or rng.weighted(RECIPIENT_COUNT_WEIGHTS)
+    full_spend = (not pick_change) if pick_change is not None else rng.chance(1, 10)
+
+    # --- the wallet's history: how many receive and change addresses it has used,
+    # with every coin and the change address in the address index range lo..hi
+    if pick_index is None:
+        lo, hi = 0, rng.weighted(INDEX_HIGH_WEIGHTS)
+    else:
+        lo, hi = pick_index
+    next_receive = max(rng.randint(lo + 1, hi + 1), lo + num_inputs)
+    next_change = rng.randint(lo, min(next_receive, hi))
 
     # Coins at distinct addresses, on the receive branch or, once the wallet has made
     # change, the change branch too
     used, coins = [], []
     while len(coins) < num_inputs:
-        if next_change > 0 and rng.chance(2, 5):
-            where = (CHANGE_BRANCH, rng.randint(0, next_change - 1))
+        if next_change > lo and rng.chance(2, 5):
+            where = (CHANGE_BRANCH, rng.randint(lo, next_change - 1))
         else:
-            where = (RECEIVE_BRANCH, rng.randint(0, next_receive - 1))
+            where = (RECEIVE_BRANCH, rng.randint(lo, next_receive - 1))
         if where in used:
             continue
         used.append(where)
@@ -660,30 +822,50 @@ def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_T
 
     # --- amounts: every coin is needed (Sparrow's coin selection adds none it doesn't
     # need), so change is smaller than the smallest coin, and the payment is at
-    # least ten times the fee (SeedSigner warns past 25%)
-    for _attempt in range(64):
-        values = [rng.spread(4, 8) for _ in range(num_inputs)]
-        rate_msat = rng.spread(3, 3) if rng.chance(7, 10) else rng.randint(10000, 40000)
+    # least ten times the fee (SeedSigner warns past 25%). An amount or a fee rate the
+    # visitor picked is kept even when the fee comes to more than that: past half the
+    # attempts, any payment above dust will do.
+    for attempt in range(64):
+        rate_msat = pick_rate or _fee_rate(rng, live)
         fee = _fee(rate_msat, weight)
-        total = 0
-        for v in values:
-            total += v
-        smallest = min(values)
-        if full_spend:
-            change = 0
-        elif smallest - 1 >= max(MIN_CHANGE, DUST):
-            change = rng.randint(max(MIN_CHANGE, DUST), smallest - 1)
+        if amount is None:
+            values = [rng.spread(4, 8) for _ in range(num_inputs)]
+            total = 0
+            for v in values:
+                total += v
+            smallest = min(values)
+            if full_spend:
+                change = 0
+            elif smallest - 1 >= MIN_CHANGE:
+                change = rng.randint(MIN_CHANGE, smallest - 1)
+            else:
+                continue
+            pay = total - fee - change
+            if (pay >= 10 * fee or (pick_rate and attempt >= 32)) \
+                    and pay >= DUST * num_recipients * 4:
+                break
         else:
-            continue
-        pay = total - fee - change
-        if pay >= 10 * fee and pay >= DUST * num_recipients * 4:
-            break
+            pay = amount
+            change = 0
+            if not full_spend:
+                # Every coin must stay larger than the change: n coins above it add
+                # up to pay + fee + change only while change is at most this
+                cap = 4 * pay if num_inputs == 1 else (pay + fee - num_inputs) // (num_inputs - 1)
+                if cap < MIN_CHANGE:
+                    continue
+                change = rng.between(MIN_CHANGE, cap)
+            total = pay + fee + change
+            floor = max(change + 1, min(MIN_COIN, total // num_inputs))
+            values = _split(rng, total, num_inputs, floor)
+            smallest = min(values)
+            if pay >= 10 * fee or attempt >= 15:
+                break
     else:
         raise RuntimeError("no workable amounts")
 
     # A single payment is often a round number; rounding it down moves the
     # difference into change, which must stay below the smallest coin
-    if num_recipients == 1 and not full_spend and rng.chance(1, 3):
+    if amount is None and num_recipients == 1 and not full_spend and rng.chance(1, 3):
         for step in (10000000, 1000000, 100000, 10000, 1000):
             extra = pay % step
             if pay - extra >= 10 * fee and change + extra < smallest:
@@ -778,7 +960,10 @@ def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_T
         "mnemonic": mnemonic,
         "words": len(word_list),
         "seedqr": seedqr,
+        # With the passphrase, if any: the key that signs
         "master_fingerprint": fingerprint_hex,
+        "passphrase": passphrase,
+        "base_fingerprint": base_fingerprint_hex,
         "seed_name": SEED_NAME,
         # The two SeedQR payloads: four digits per word index, or the raw entropy.
         "standard_digits": "".join("%04d" % WORDLIST.index(w) for w in word_list),
@@ -787,6 +972,8 @@ def session(rand_hex, script_type="P2WPKH", network="main", tip_height=DEFAULT_T
         "psbt_bytes": len(raw),
         "tip_height": tip_height,
         "locktime": locktime,
+        "fee_rate": rate_msat,
+        "live_fees": live is not None,
         "full_spend": full_spend,
         "num_recipients": num_recipients,
         # The device asks for the descriptor only at a change screen

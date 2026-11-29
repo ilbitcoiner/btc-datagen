@@ -255,7 +255,8 @@ def reference_signatures(psbt, signers: list) -> list:
     expected = [dict() for _ in psbt.inputs]
     for signer in signers:
         copy = PSBT.parse(psbt.serialize())
-        copy.sign_with(root_key(signer.mnemonic, signer.network))
+        copy.sign_with(root_key(signer.mnemonic, signer.network,
+                                getattr(signer, "passphrase", "")))
         for i, inp in enumerate(copy.inputs):
             if inp.is_taproot:
                 # embit finalizes a key-path spend straight into the witness.

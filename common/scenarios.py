@@ -302,7 +302,7 @@ TEST_PR_GROUPS = [
                   "device has already checked the change and the screen is unchanged. "
                   "Without them it can confirm only your own key, so the change is "
                   "marked unverified and skipping its verification brings up a Caution "
-                  "screen. Builds on PR #1087."),
+                  "screen."),
     },
     {
         "pr": "dev",
@@ -1514,7 +1514,11 @@ _PR1087_DEFS = [
 # global xpubs.
 _PR1088_SCREEN = "Unverified Change"
 _PR1088_BACK = ("BACK from the Caution screen returns to the change screen, where you "
-                "can still scan your descriptor.")
+                "can still scan your descriptor. After Proceed anyway, BACK from the Sign "
+                "Transaction screen also returns to the change screen, not to the Caution "
+                "screen.")
+_PR1088_OP_RETURN_BACK = ("After Proceed anyway, BACK from the OP_RETURN screen returns "
+                          "to the change screen, not to the Caution screen.")
 _PR1088_NO_CAUTION = ("Skip verification should go straight on to signing, with no "
                       "Caution screen.")
 _PR1088_BUTTONS = ("The self-transfer screen's verify button should read \"Verify "
@@ -1574,6 +1578,18 @@ _PR1088_DEFS = [
                "then Unverified Change, and skipping verification on either brings up "
                "a Caution screen. Before the fix they read Self-Transfer and Your "
                "Change.")},
+    {"kind": "change_op_return_no_xpubs", "script_type": "P2WSH",
+     "family": "Multisig (2-of-3)",
+     "label": "Change and OP_RETURN, no global xpubs", "outcome": "unverified",
+     "screen": _PR1088_SCREEN, "expected": _PR1088_OP_RETURN_BACK,
+     "descriptor": "wallet", "descriptor_note": _PR1088_DESCRIPTOR,
+     "blurb": ("Honest change back to your 2-of-3 wallet, plus an OP_RETURN output "
+               "carrying 40 bytes of text. The psbt leaves out the global xpubs, so the "
+               "device can confirm only your own key in the change output. With the fix "
+               "the change screen is titled Unverified Change, and Skip verification "
+               "brings up a Caution screen whose Proceed anyway goes on to the OP_RETURN "
+               "screen. Before the fix the screen read Your Change, and Skip "
+               "verification went straight to the OP_RETURN screen.")},
 ]
 
 

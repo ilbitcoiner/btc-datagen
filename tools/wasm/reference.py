@@ -23,11 +23,14 @@ that cannot reject those is decoration.
 
 **Fresh-key sessions.** The fresh-key mode builds its key, PSBT, and verification
 data in the browser, by running tools/wasm/mpy/freshkey.py inside the MicroPython
-module. These are the same sessions made by the same file under CPython, after
-asserting that each one's verification data and summary equal what
-tools/build_site.py computes for that PSBT. The test requires the WASM build to
-reproduce them exactly, and the device side of each (an honest signature, and one
-re-nonced) to verify as it should.
+module. These are the same sessions made by the same file under CPython, one per
+script type (single sig and multisig) and network plus a few with the page's options
+set (live fee rates, More options), after asserting that each one's
+verification data and summary equal what tools/build_site.py computes for that PSBT,
+and that a multisig session's descriptor is the CBOR and UR urtypes builds and
+derives the inputs. The test requires the WASM build to reproduce them exactly, and
+the device side of each (an honest signature, and one re-nonced) to verify as it
+should.
 
 Run:  python -m tools.wasm.reference            (writes to the default path)
       python -m tools.wasm.reference --out X.json
@@ -135,12 +138,12 @@ SIGNING_SCENARIOS = [
 ]
 
 
-def sign_psbt(b64: str, mnemonics: list, network: str) -> str:
+def sign_psbt(b64: str, mnemonics: list, network: str, passphrase: str = "") -> str:
     psbt = PSBT.from_string(b64)
     for mnemonic in mnemonics:
         # sighash=None means "sign with whatever the PSBT asks for", which is
         # what a real signer does; the default would refuse anything but DEFAULT.
-        psbt.sign_with(root_key(mnemonic, network), sighash=None)
+        psbt.sign_with(root_key(mnemonic, network, passphrase), sighash=None)
     return psbt.to_string()
 
 
@@ -178,7 +181,8 @@ def tamper(b64: str) -> str:
     return psbt.to_string()
 
 
-def renonce(b64: str, mnemonic: str, network: str, sighash_hex: str) -> str:
+def renonce(b64: str, mnemonic: str, network: str, sighash_hex: str,
+            passphrase: str = "") -> str:
     """Re-sign the first input with the same key over the same digest, new nonce.
 
     The result is a perfectly valid signature that is NOT the one the build
@@ -192,7 +196,7 @@ def renonce(b64: str, mnemonic: str, network: str, sighash_hex: str) -> str:
     """
     psbt = PSBT.from_string(b64)
     inp = psbt.inputs[0]
-    root = root_key(mnemonic, network)
+    root = root_key(mnemonic, network, passphrase)
     digest = bytes.fromhex(sighash_hex)
     extra = bytes([0x5A]) * 32
 
@@ -300,38 +304,112 @@ def pick_scenarios(index: dict) -> list:
 
 
 FRESH_NETWORKS = ["main", "test"]
+# Any height will do; the test only needs the same one on both sides.
+FRESH_TIP_HEIGHT = 978085
+# crypto-output script expression tags per multisig script type (407 is sortedmulti)
+FRESH_DESCRIPTOR_TAGS = {"P2WSH": [401, 407], "P2SH-P2WSH": [400, 401, 407],
+                         "P2SH": [400, 407]}
+
+
+def fresh_descriptor_problems(session: dict, psbt: PSBT) -> list:
+    """A multisig session's descriptor, held to urtypes and embit: the same CBOR and
+    UR that urtypes builds from the psbt's global xpubs (the keystores, in order),
+    and text that derives every input's script."""
+    from embit.descriptor import Descriptor
+    from urtypes.crypto import (CoinInfo, HDKey, Keypath, MultiKey, Output,
+                                SCRIPT_EXPRESSION_TAG_MAP)
+    from common.keys import _path_components
+
+    problems = []
+    hdkeys = []
+    for xpub, der in psbt.xpubs.items():
+        path = "m/" + "/".join(f"{c - 0x80000000}h" if c >= 0x80000000 else str(c)
+                               for c in der.derivation)
+        components = _path_components(path)
+        props = {"key": xpub.key.serialize(), "chain_code": xpub.chain_code,
+                 "origin": Keypath(components, der.fingerprint, len(components)),
+                 "parent_fingerprint": xpub.fingerprint}
+        if session["network"] != "main":
+            props["use_info"] = CoinInfo(type=None, network=1)
+        hdkeys.append(HDKey(props))
+    tags = FRESH_DESCRIPTOR_TAGS[session["script_type"]]
+    output = Output([SCRIPT_EXPRESSION_TAG_MAP[t] for t in tags],
+                    MultiKey(session["threshold"], ec_keys=[], hd_keys=hdkeys))
+    if output.to_cbor().hex() != session["descriptor"]["cbor_hex"]:
+        problems.append("descriptor CBOR differs from urtypes'")
+    encoder = UREncoder(UR("crypto-output", output.to_cbor()), 2000, 0, 10)
+    if encoder.next_part() != session["descriptor"]["ur"]:
+        problems.append("descriptor UR differs from common/ur2's")
+    descriptor = Descriptor.from_string(session["descriptor"]["text"])
+    for i, inp in enumerate(psbt.inputs):
+        der = next(iter(inp.bip32_derivations.values())).derivation
+        derived = descriptor.derive(der[-1], branch_index=der[-2]).script_pubkey()
+        if derived != inp.utxo.script_pubkey:
+            problems.append(f"descriptor text does not derive input {i}")
+    return problems
+
+
+# Sessions with the page's options set, so the WASM build is held to CPython on those
+# paths too: live fee rates (mempool.space's answer on 2026-11-29, in msat/vB), and
+# the settings under More options.
+FRESH_LIVE_RATES = {"fastest": 1505, "half_hour": 813, "hour": 342, "economy": 200,
+                    "minimum": 100}
+FRESH_OPTION_CASES = [
+    ("P2WPKH", {"fee_rates": FRESH_LIVE_RATES}),
+    ("P2TR", {"fee_rates": FRESH_LIVE_RATES, "inputs": 4, "recipients": 2,
+              "index_range": [200, 1999], "words": 24}),
+    ("P2PKH", {"amount": 12345678, "change": True, "inputs": 3, "fee_rate": 2500}),
+    ("P2WPKH", {"fee_rates": FRESH_LIVE_RATES, "fee_rate": 1000}),
+    ("P2SH-P2WPKH", {"amount": 250000000, "change": False, "recipients": 3,
+                     "passphrase": "Test passphrase: ~`'\"\\ 123"}),
+    ("P2WSH", {"fee_rates": FRESH_LIVE_RATES, "policy": [3, 5], "inputs": 6,
+               "index_range": [20, 199], "amount": 10000}),
+]
 
 
 def build_fresh_cases() -> list:
     sys.path.insert(0, os.path.join(ROOT, "tools", "wasm", "mpy"))
     import freshkey
 
-    cases = []
-    for script_type in ["P2WPKH", "P2TR", "P2SH-P2WPKH", "P2PKH"]:
+    runs = []
+    for script_type in freshkey.SINGLE_SIG + freshkey.MULTISIG:
         for network in FRESH_NETWORKS:
-            label = f"fresh {script_type} {network}"
-            rand_hex = hashlib.sha512(label.encode()).hexdigest()
-            session = freshkey.session(rand_hex, script_type, network)
+            runs.append((f"fresh {script_type} {network}", script_type, network, {}))
+    for script_type, options in FRESH_OPTION_CASES:
+        runs.append((f"fresh {script_type} main {json.dumps(options, sort_keys=True)}",
+                     script_type, "main", options))
 
-            # The browser's verification data and summary must be exactly what the
-            # build computes for the same PSBT, so the scan step means the same thing
-            # for a fresh key as for a demo seed.
-            psbt = PSBT.from_string(session["psbt_base64"])
-            signer = SimpleNamespace(name=session["seed_name"],
-                                     fingerprint=session["master_fingerprint"],
-                                     mnemonic=session["mnemonic"], network=network)
-            assert session["verify"] == verification_data(psbt, [signer], 1), label
-            assert session["summary"] == summarize(psbt, network), label
+    cases = []
+    for label, script_type, network, options in runs:
+        rand_hex = hashlib.sha512(label.encode()).hexdigest()
+        session = freshkey.session(rand_hex, script_type, network, FRESH_TIP_HEIGHT,
+                                   options)
 
-            # The device's side: signed the way a SeedSigner signs, and once more
-            # over the same digest with a different nonce.
-            signed = sign_psbt(session["psbt_base64"], [session["mnemonic"]], network)
-            renonced = renonce(signed, session["mnemonic"], network,
-                               session["verify"]["inputs"][0]["sighash"])
-            cases.append({"label": label, "rand_hex": rand_hex,
-                          "script_type": script_type, "network": network,
-                          "session": session, "signed_psbt_base64": signed,
-                          "renonced_psbt_base64": renonced})
+        # The browser's verification data and summary must be exactly what the
+        # build computes for the same PSBT, so the scan step means the same thing
+        # for a fresh key as for a demo seed.
+        psbt = PSBT.from_string(session["psbt_base64"])
+        signer = SimpleNamespace(name=session["seed_name"],
+                                 fingerprint=session["master_fingerprint"],
+                                 mnemonic=session["mnemonic"], network=network,
+                                 passphrase=session["passphrase"])
+        assert session["verify"] == verification_data(psbt, [signer], 1), label
+        assert session["summary"] == summarize(psbt, network), label
+        if session["descriptor"]:
+            problems = fresh_descriptor_problems(session, psbt)
+            assert not problems, f"{label}: {problems}"
+
+        # The device's side: signed the way a SeedSigner signs, and once more
+        # over the same digest with a different nonce.
+        signed = sign_psbt(session["psbt_base64"], [session["mnemonic"]], network,
+                           session["passphrase"])
+        renonced = renonce(signed, session["mnemonic"], network,
+                           session["verify"]["inputs"][0]["sighash"], session["passphrase"])
+        cases.append({"label": label, "rand_hex": rand_hex,
+                      "script_type": script_type, "network": network,
+                      "tip_height": FRESH_TIP_HEIGHT, "options": options,
+                      "session": session, "signed_psbt_base64": signed,
+                      "renonced_psbt_base64": renonced})
     return cases
 
 

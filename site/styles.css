@@ -140,6 +140,9 @@ main { max-width: 40rem; margin: 0 auto; padding: var(--pad); }
   margin: 4px 0 14px;
 }
 .scenario-head-text { flex: 1; min-width: 0; }
+/* The check has no title above its QR (only an error, if making a test fails), so its
+   button starts the row. */
+.scenario-head-text:has(#scenario-title:empty) { display: none; }
 .scenario-head h1 { font-size: 1rem; font-weight: 600; }
 .scenario-head p { margin: 5px 0 0; color: var(--muted); font-size: .95rem; }
 
@@ -192,7 +195,82 @@ main { max-width: 40rem; margin: 0 auto; padding: var(--pad); }
   margin-bottom: 18px;
 }
 .activity-check small { font-size: .85rem; font-weight: 400; opacity: .85; }
-.fresh-controls { margin: -4px 0 12px; }
+.fresh-controls { display: grid; gap: 8px; margin: -4px 0 12px; }
+/* The check's setup step is hidden in the demo, where the transaction step comes
+   first and needs no divider above it. */
+#step-setup[hidden] + .step { border-top: 0; padding-top: 0; margin-top: 0; }
+.fresh-controls .fresh-options { margin: 0; }
+/* Sized to its label, not the full width, with a refresh icon. */
+.fresh-new { display: inline-flex; align-items: center; gap: 8px; }
+.fresh-new svg { flex: none; }
+.fresh-option-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  align-items: center;
+}
+.fresh-option-group {
+  grid-column: 1 / -1;
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 6px 0 -2px;
+}
+.fresh-option-grid > .fresh-option-group ~ .fresh-option-group {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 8px;
+}
+/* A new test transaction while its QR was off screen: one flash once it scrolls
+   into view. */
+.qr-card.fresh-flash { animation: fresh-flash 1.4s ease-out; }
+@keyframes fresh-flash {
+  0%, 30% { box-shadow: 0 0 0 6px var(--accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* A spinner in place of a QR that is being replaced. The card keeps its size, so
+   nothing below it jumps. Its colors are fixed, as the card stays white in both
+   themes. */
+.qr-card.regenerating { position: relative; }
+.qr-card.regenerating canvas { visibility: hidden; }
+.qr-card.regenerating::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  height: 80%;                                   /* nearly the whole QR square */
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  translate: -50% -50%;
+  border: 10px solid #dfe3e8;
+  border-top-color: #1a56db;
+  border-radius: 50%;
+  animation: qr-spin .8s linear infinite;
+}
+@keyframes qr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .qr-card.fresh-flash { animation: none; outline: 4px solid var(--accent); }
+  .qr-card.regenerating::after { animation-duration: 2s; }
+}
+.fresh-option-grid label { font-size: .92rem; }
+.fresh-option-grid select,
+.fresh-amount input {
+  font: inherit;
+  font-size: .92rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.fresh-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fresh-amount input { flex: 1; width: auto; min-width: 0; }
+.fresh-amount input[aria-invalid="true"] { border-color: var(--bad-line); }
+.fresh-amount-error { flex-basis: 100%; color: var(--bad-text); }
 /* Body copy meant to be read, so full text color rather than muted, set apart from
    step 1 by the same hard divider the steps use between themselves. */
 .check-intro {
@@ -204,6 +282,22 @@ main { max-width: 40rem; margin: 0 auto; padding: var(--pad); }
 .check-intro h3 { font-size: 1.05rem; margin: 18px 0 6px; }
 .check-intro p { margin: 0 0 10px; line-height: 1.45; }
 .check-intro p:last-child { margin-bottom: 0; }
+/* How it works and why it is safe, as questions closed by default. */
+.check-intro .faq { margin-top: 10px; }
+.check-intro .faq + .faq { margin-top: 8px; }
+.check-intro .faq summary { font-weight: 600; }
+/* The one sentence in the intro nobody should skim past: what a mismatch means. Amber
+   like the landing page's warning, not red, which stays reserved for an actual
+   mismatch in the scan result. */
+.check-intro .intro-callout {
+  border-left: 4px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 600;
+  padding: 11px 14px;
+  margin: 14px 0;
+  border-radius: 0 8px 8px 0;
+}
 
 .view-title { font-size: 1.3rem; margin-bottom: 10px; }
 .view-intro { color: var(--muted); margin: 0 0 14px; }
@@ -335,6 +429,32 @@ input[type="range"] { width: 100%; height: 40px; accent-color: var(--accent); }
 .btn-ghost { flex: none; }
 .btn-tiny { padding: 5px 10px; font-size: .78rem; min-height: 0; }
 .btn:disabled { opacity: .45; cursor: default; }
+
+/* Hover cues, only where a pointer can hover: on a touch screen a hover style sticks
+   after a tap. An outlined control takes the quiet background and an accent border;
+   a filled one shades a little (darker in light mode, lighter in dark mode). */
+.btn, .segmented button, .chooser button, .scenario-item, .picker-toggle, .activity {
+  transition: background-color .12s, border-color .12s, filter .12s;
+}
+@media (hover: hover) {
+  .btn:not(:disabled):not(.btn-primary):hover,
+  .segmented button:not([aria-pressed="true"]):hover,
+  .chooser button:not([aria-pressed="true"]):hover,
+  .scenario-item:hover,
+  .picker-toggle:hover {
+    background: var(--quiet-bg);
+    border-color: var(--accent);
+  }
+  .btn-primary:not(:disabled):hover,
+  .segmented button[aria-pressed="true"]:hover,
+  .activity:hover { filter: brightness(.92); }
+  .details summary:hover { color: var(--accent); }
+}
+@media (hover: hover) and (prefers-color-scheme: dark) {
+  .btn-primary:not(:disabled):hover,
+  .segmented button[aria-pressed="true"]:hover,
+  .activity:hover { filter: brightness(1.15); }
+}
 
 /* --- details / tables ---------------------------------------------------- */
 .details {
@@ -982,6 +1102,19 @@ input[type="range"] { width: 100%; height: 40px; accent-color: var(--accent); }
 .sig-differ { color: var(--bad-text); font-weight: 600; }
 .sig-differ .sig-mark { color: var(--bad-line); }
 .sig-missing { opacity: .7; }
+/* The full signatures, closed by default, in the verdict box's own colors. */
+.sig-full { margin: 6px 0 2px; font-size: .85rem; }
+.sig-full summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.sig-full .sig-full-label { margin: 10px 0 2px; font-weight: 600; font-size: .85rem; }
+.sig-full-hex {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  font-family: ui-monospace, monospace;
+  font-size: .8rem;
+  word-break: break-all;
+}
+.sig-full-hex span:nth-child(odd) { font-weight: 700; }
 .sig-alarm { color: var(--bad-text); }
 .sig-alarm p { margin: 4px 0 0; font-size: .9rem; }
 

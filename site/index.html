@@ -95,19 +95,59 @@
         transaction, this test can calculate the exact signature your SeedSigner
         should make. The test then compares that expected signature with your
         SeedSigner's actual signature.</span></p>
-      <p><span data-i18n="check.mismatch">If the actual signature does not match the expected signature, that is
-        evidence your SeedSigner may have been tampered with.</span></p>
-      <p><span data-i18n="check.random">The test creates a new random test key for you each time, so a tampered
-        device can't recognize it as a test.</span></p>
-      <h3><span data-i18n="check.safeTitle">Is it safe to run?</span></h3>
-      <p><span data-i18n="check.safe">Yes. For this test, the only key to load into your SeedSigner is the test
-        key. Your real seed is not part of this test. The test key is used once
-        and thrown away. It has never secured any bitcoin. The test transaction is
-        fake too. So even a tampered SeedSigner has nothing of value to expose.</span></p>
-      <p><span data-i18n="check.local">Nothing from the test leaves your browser.</span></p>
+      <p class="intro-callout" data-i18n="check.mismatch">If the actual signature does not match the expected
+        signature, that is evidence your SeedSigner may have been tampered with.</p>
+      <!-- The rest is there for whoever wants it, closed by default. -->
+      <details class="details faq">
+        <summary data-i18n="check.how">How does this work?</summary>
+        <div>
+          <p data-i18n="check.faqRandom">Each time, the test makes a new random test key and a new test
+            transaction. The test transaction is built to look like a real one from
+            Sparrow Wallet, so a tampered SeedSigner has a hard time telling this test
+            apart from real use.</p>
+          <p data-i18n="check.faqBrowser">Your browser makes the test key and the test transaction. Your browser
+            also calculates the expected signatures, the same way an honest SeedSigner
+            does.</p>
+          <p data-i18n="check.faqSettings">A tampered SeedSigner might cheat only on certain transactions, such as
+            large amounts or a wallet with a passphrase. So in step 1, set up the test
+            to match how you use your SeedSigner.</p>
+          <p data-i18n="check.faqMempool">The mempool.space setting adds the current block height and fee rates, as
+            Sparrow Wallet does. With it off, the page estimates both and contacts no
+            other website.</p>
+        </div>
+      </details>
+      <details class="details faq">
+        <summary data-i18n="check.safeTitle">Is it safe to run?</summary>
+        <div>
+          <p data-i18n="check.safe">You load only the test key into your SeedSigner. Your real seed is not
+            part of this test. The test key is used once and thrown away. It has
+            never secured any bitcoin. The test transaction is fake too.</p>
+          <p data-i18n="check.local">Nothing from the test leaves your browser.</p>
+        </div>
+      </details>
     </section>
 
-    <!-- STEP 1, the transaction -->
+    <!-- The check only, as its own first step: the settings for the test key and
+         the test transaction. Single sig or multisig first, then the script type,
+         then the mempool.space switch (off by default); finer settings under More
+         options, built by app.js. The steps after it renumber themselves. -->
+    <section class="step" id="step-setup" hidden>
+      <h2 class="step-title"><span class="step-num">1</span> <span data-i18n="fresh.setup">Set up the test</span></h2>
+      <div class="fresh-controls" id="fresh-controls">
+        <div class="segmented" id="fresh-sig-seg"></div>
+        <div class="segmented" id="fresh-seg"></div>
+        <label class="picker-toggle">
+          <input type="checkbox" id="fresh-mempool">
+          <span><span data-i18n="fresh.mempool">Use the current block height and fees from mempool.space</span></span>
+        </label>
+        <details class="details fresh-options">
+          <summary><span data-i18n="fresh.more">More options</span></summary>
+          <div class="fresh-option-grid" id="fresh-option-grid"></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- The transaction (step 1, or step 2 after the check's setup step) -->
     <section class="step" id="step-tx">
       <h2 class="step-title"><span class="step-num">1</span> <span id="tx-title"><span data-i18n="tx.scan">Scan the transaction</span></span></h2>
       <p class="step-hint" id="tx-hint"><span data-i18n="tx.walletHint">Wallet software like Sparrow builds the
@@ -123,12 +163,12 @@
           <h1 id="scenario-title">…</h1>
         </div>
         <button id="open-picker" class="btn btn-ghost"><span data-i18n="tx.change">Change</span><span aria-hidden="true"> ▾</span></button>
-        <button id="fresh-new" class="btn btn-ghost" hidden><span data-i18n="tx.newKey">New key</span></button>
-      </div>
-
-      <!-- The check only: which kind of wallet the random test key is. -->
-      <div class="fresh-controls" id="fresh-controls" hidden>
-        <div class="segmented" id="fresh-seg"></div>
+        <!-- The check only, in place of the title and "Change": the same settings
+             again, with a new test key and test transaction. -->
+        <button id="fresh-new" class="btn fresh-new" hidden><svg aria-hidden="true"
+            viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path
+            d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span data-i18n="fresh.newTest">New test key and transaction</span></button>
       </div>
 
       <!-- Shown only for a PR test scenario: what to load and what the device
@@ -227,7 +267,7 @@
       <div class="seed-facts">
         <h3><span data-i18n="seed.what">What is a SeedQR?</span></h3>
         <ul>
-          <li><strong><span data-i18n="seed.privateKey">It is your private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
+          <li><strong><span data-i18n="seed.privateKey">It is a private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
               same as typing in every word of the seed phrase.</span></li>
           <li><strong><span data-i18n="seed.hand">Transcribe it by hand</span></strong> <span data-i18n="seed.handDetail">onto paper or steel, copying
               the grid from the device's own transcription screen.</span></li>
@@ -243,7 +283,7 @@
          verification: it's what lets the device recognise its own change
          outputs while reviewing the transaction. -->
     <section class="step" id="step-descriptor" hidden>
-      <h2 class="step-title"><span class="step-num">3</span> <span data-i18n="descriptor.load">Load the wallet descriptor</span></h2>
+      <h2 class="step-title"><span class="step-num">3</span> <span id="descriptor-title">Load the wallet descriptor</span></h2>
       <p class="step-hint" id="descriptor-hint"></p>
 
       <div class="qr-stage">
@@ -350,7 +390,7 @@
     <div class="seed-facts">
       <h3><span data-i18n="seed.what">What is a SeedQR?</span></h3>
       <ul>
-        <li><strong><span data-i18n="seed.privateKey">It is your private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
+        <li><strong><span data-i18n="seed.privateKey">It is a private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
               same as typing in every word of the seed phrase.</span></li>
         <li><strong><span data-i18n="seed.hand">Transcribe it by hand</span></strong> <span data-i18n="seed.handDetail">onto paper or steel, copying
             the grid from the device's own transcription screen.</span></li>

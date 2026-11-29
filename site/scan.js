@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 /* Read the signed transaction back off the SeedSigner's screen.
  *
  * The device finishes signing and shows the signed PSBT as its own animated
@@ -82,9 +83,7 @@ export class SignedPsbtScanner {
       // Almost always the secure-context rule rather than a missing feature:
       // getUserMedia is unavailable over plain http:// except on localhost, and
       // testing on a phone means hitting the dev server by LAN IP.
-      this.onError('This browser will not open a camera on an insecure page. '
-        + 'The live site is https; for local testing use '
-        + '`python -m tools.serve --tls` and accept the certificate warning.');
+      this.onError(t('scan.insecure'));
       return false;
     }
 
@@ -101,8 +100,8 @@ export class SignedPsbtScanner {
       });
     } catch (e) {
       this.onError(e.name === 'NotAllowedError'
-        ? 'Camera permission was declined.'
-        : `Could not open the camera: ${e.message}`);
+        ? t('scan.denied')
+        : `${t('scan.openError')}: ${e.message}`);
       return false;
     }
 
@@ -112,7 +111,7 @@ export class SignedPsbtScanner {
     try {
       await this.video.play();
     } catch (e) {
-      this.onError(`Could not start the camera preview: ${e.message}`);
+      this.onError(`${t('scan.previewError')}: ${e.message}`);
       this.stop();
       return false;
     }
@@ -172,7 +171,7 @@ export class SignedPsbtScanner {
       try {
         this._decodePass();
       } catch (e) {
-        this.onError(`Scanning failed: ${e.message}`);
+        this.onError(`${t('scan.failed')}: ${e.message}`);
         this.stop();
         return;
       }
@@ -229,8 +228,8 @@ export class SignedPsbtScanner {
 
       if (!lower.startsWith(UR_PSBT_PREFIX)) {
         this.note = BBQR_RE.test(payload)
-          ? 'That is a BBQR code. Set the device to output UR and try again.'
-          : 'That QR is not a signed transaction.';
+          ? t('scan.bbqr')
+          : t('scan.notTx');
         changed = true;
         continue;
       }
@@ -242,7 +241,7 @@ export class SignedPsbtScanner {
         const psbt = this.decoder.psbt();
         this.stop();
         if (psbt) this.onComplete(psbt);
-        else this.onError('The transaction came through but was not a PSBT.');
+        else this.onError(t('scan.notPsbt'));
         return;
       }
 
@@ -254,7 +253,7 @@ export class SignedPsbtScanner {
           this.decoder.free();
           this.decoder = new UrPsbtDecoder();
           this.direct.clear();
-          this.note = 'Those frames did not agree with each other — starting over.';
+          this.note = t('scan.framesDisagree');
           changed = true;
         }
         continue;

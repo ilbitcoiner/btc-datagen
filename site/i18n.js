@@ -1,7 +1,5 @@
 /* UI translations only. Never translate seed words, descriptors, addresses,
- * PSBT contents, signature bytes, or protocol identifiers.
- * Initial catalog: static UI and shared controls. Dynamic messages and
- * integration are intentionally handled separately. */
+ * PSBT contents, signature bytes, or protocol identifiers. */
 export const messages = {
   en: {
     "site.title": "SeedSigner test data",
@@ -83,7 +81,35 @@ export const messages = {
     "message.code": "Message signing QR code",
     "message.detail": "What is being signed?",
     "picker.title": "Pick a transaction",
-    "common.close": "Close"
+    "common.close": "Close",
+    "device.on": "On the device:",
+    "device.seed": "You retrieve your handmade SeedQR. On the device:",
+    "tx.testHint": "This is a new, random, fake transaction. Only the test key in step 2 can sign it. There is no real bitcoin in this transaction. The test key does not secure any bitcoin either. Scan it with your SeedSigner.",
+    "seed.testHint": "A SeedQR is a seed phrase drawn as a QR code. Scanning one is much faster and easier than typing all 12 or 24 words into the SeedSigner. A real SeedQR is always drawn by hand. This page simulates a hand-drawn SeedQR on paper. It holds your test key: use it for this test only, never for real bitcoin. Scan it with your SeedSigner.",
+    "scan.wrongTx": "That is a different transaction",
+    "scan.wrongTxDetail": "The device returned a transaction that is not the one shown above.",
+    "scan.mismatch": "Signature mismatch",
+    "scan.invalid": "A signature did not check out",
+    "scan.invalidDetail": "This is the right transaction, but a signature on it failed verification.",
+    "scan.verified": "Signed and verified",
+    "scan.partial": "Partly signed",
+    "scan.unsigned": "Not signed yet",
+    "scan.unsignedDetail": "This is the transaction that was sent, unchanged and with no signatures on it.",
+    "scan.valid": "Valid signatures",
+    "scan.needed": "Still needed",
+    "scan.exact": "Exact match",
+    "scan.passed": "Your SeedSigner passed this test.",
+    "scan.again": "Scan again",
+    "scan.camera": "Camera",
+    "scan.try": "Try again",
+    "scan.wait": "looking for the first frame…",
+    "scan.notSigned": "not signed yet",
+    "scan.transaction": "Transaction",
+    "common.of": "of",
+    "fresh.making": "Making a random test key…",
+    "common.network": "Network",
+    "common.signing": "Signing",
+    "common.all": "All"
   },
   it: {
     "site.title": "Dati di prova SeedSigner",
@@ -165,16 +191,79 @@ export const messages = {
     "message.code": "Codice QR per la firma del messaggio",
     "message.detail": "Che cosa viene firmato?",
     "picker.title": "Scegli una transazione",
-    "common.close": "Chiudi"
+    "common.close": "Chiudi",
+    "device.on": "Sul dispositivo:",
+    "device.seed": "Recupera il tuo SeedQR disegnato a mano. Sul dispositivo:",
+    "tx.testHint": "Questa è una nuova transazione fittizia e casuale. Solo la chiave di prova del passaggio 2 può firmarla. La transazione non contiene bitcoin reali e la chiave di prova non protegge alcun bitcoin. Scansionala con il SeedSigner.",
+    "seed.testHint": "Un SeedQR è una frase mnemonica rappresentata come codice QR. Scansionarlo è molto più rapido e semplice che digitare tutte le 12 o 24 parole sul SeedSigner. Un SeedQR reale si disegna sempre a mano. Questa pagina simula un SeedQR disegnato su carta. Contiene la chiave di prova: usala solo per questo test, mai per bitcoin reali. Scansionalo con il SeedSigner.",
+    "scan.wrongTx": "La transazione è diversa",
+    "scan.wrongTxDetail": "Il dispositivo ha restituito una transazione diversa da quella mostrata sopra.",
+    "scan.mismatch": "Firma non corrispondente",
+    "scan.invalid": "Una firma non ha superato la verifica",
+    "scan.invalidDetail": "La transazione è quella corretta, ma una delle firme non ha superato la verifica.",
+    "scan.verified": "Firmata e verificata",
+    "scan.partial": "Firmata parzialmente",
+    "scan.unsigned": "Non ancora firmata",
+    "scan.unsignedDetail": "È la transazione inviata, invariata e senza firme.",
+    "scan.valid": "Firme valide",
+    "scan.needed": "Firme mancanti",
+    "scan.exact": "Corrispondenza esatta",
+    "scan.passed": "Il tuo SeedSigner ha superato questo test.",
+    "scan.again": "Scansiona di nuovo",
+    "scan.camera": "Fotocamera",
+    "scan.try": "Riprova",
+    "scan.wait": "ricerca del primo fotogramma…",
+    "scan.notSigned": "non ancora firmato",
+    "scan.transaction": "Transazione",
+    "common.of": "di",
+    "fresh.making": "Generazione di una chiave di prova casuale…",
+    "common.network": "Rete",
+    "common.signing": "Firma",
+    "common.all": "Tutti"
   },
 };
 
 export const languages = Object.freeze({ en: 'English', it: 'Italiano' });
-
+const STORAGE_KEY = 'testqrs.language';
 export function translate(language, key) {
   const locale = Object.prototype.hasOwnProperty.call(messages, language)
     ? messages[language] : messages.en;
   if (Object.prototype.hasOwnProperty.call(locale, key)) return locale[key];
   if (Object.prototype.hasOwnProperty.call(messages.en, key)) return messages.en[key];
   return key;
+}
+function readLanguage() {
+  // A blocked localStorage must not prevent the QR demo from loading.
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (Object.prototype.hasOwnProperty.call(languages, saved)) return saved;
+  } catch (_) {}
+  const param = new URL(window.location.href).searchParams.get('lang');
+  return Object.prototype.hasOwnProperty.call(languages, param) ? param : 'en';
+}
+export const language = readLanguage();
+export const t = (key) => translate(language, key);
+
+export function initLanguage() {
+  document.documentElement.lang = language;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t(el.dataset.i18n);
+  }
+  for (const attr of ['title', 'aria-label']) {
+    for (const el of document.querySelectorAll('[data-i18n-' + attr + ']')) {
+      el.setAttribute(attr, t(el.getAttribute('data-i18n-' + attr)));
+    }
+  }
+  const select = document.getElementById('site-language');
+  select.value = language;
+  // This control lives on the landing page: switching languages never
+  // interrupts a visible signing/check flow or an active camera.
+  select.addEventListener('change', () => {
+    const selected = select.value;
+    if (!Object.prototype.hasOwnProperty.call(languages, selected)) return;
+    try { localStorage.setItem(STORAGE_KEY, selected); } catch (_) {}
+    const url = new URL(window.location.href);
+    url.searchParams.set('lang', selected);
+    window.location.assign(url.href);
+  });
 }

@@ -876,7 +876,7 @@ function buildChooser(container, options, isActive, onPick) {
 }
 
 function scriptLabel(scriptType) {
-  const friendly = state.index.script_labels[scriptType];
+  const friendly = language === 'it' ? t(`script.${scriptType}`) : state.index.script_labels[scriptType];
   return friendly ? `${friendly} (${scriptType})` : scriptType;
 }
 
@@ -914,11 +914,11 @@ function renderFormatControls() {
   const fmt = activeFormat();
   const spec = formatSpec(fmt);
   buildSegmented($('density-seg'),
-    spec.densities.map((d) => ({ value: d, label: state.index.density_labels[d] })),
+    spec.densities.map((d) => ({ value: d, label: language === 'it' ? t(`density.${d}`) : state.index.density_labels[d] })),
     densityFor(fmt),
     (v) => { state.density[fmt] = v; loadQr(); });
 
-  $('qr-note').textContent = spec.note;
+  $('qr-note').textContent = language === 'it' ? t(`format.${fmt}`) : spec.note;
 }
 
 /* The WASM module, loaded once and shared by the animated QRs and the scanner.
@@ -1010,6 +1010,25 @@ function outputPill(o) {
   }
 }
 
+// Localize only presentation metadata; the underlying scenario and QR stay intact.
+function inputCount(n) {
+  return t(n === 1 ? 'scenario.inputsOne' : 'scenario.inputsMany', { n });
+}
+
+function scenarioTitle(s) {
+  return language === 'it' && !s.test && !s.fresh && s.output_shape
+    ? `${t(`script.${s.script_type}`)}: ${t(`shape.${s.output_shape}`)}` : s.title;
+}
+
+function scenarioBlurb(s) {
+  return language === 'it' && !s.test && !s.fresh && s.output_shape
+    ? `${inputCount(s.num_inputs)}. ${t(`blurb.${s.output_shape}`)}` : s.blurb;
+}
+
+function groupLabel(g) {
+  return language === 'it' && g.pr ? t(`pr.${g.pr}.label`) : g.label;
+}
+
 function renderTxSummary() {
   const s = state.scenarioData.summary;
   const rows = s.outputs.map((o) => {
@@ -1026,7 +1045,7 @@ function renderTxSummary() {
   // would only say the same thing twice.
   const sc = state.scenario;
   $('tx-summary').innerHTML = `
-    ${sc.test ? '' : `<p class="qr-note" style="margin-top:0">${sc.blurb}</p>`}
+    ${sc.test ? '' : `<p class="qr-note" style="margin-top:0">${scenarioBlurb(sc)}</p>`}
     <table class="kv">
       <tr><th>${t('tx.inputs')}</th><td class="num">${s.num_inputs} · ${
         s.input_amount === null ? t('tx.amountUnknown') : sats(s.input_amount)}</td></tr>
@@ -1110,8 +1129,8 @@ async function renderDescriptorStep() {
     // A test scenario reaches this step only when the device shows its change, but
     // that change may not be the wallet's own, so the hint can't promise it verifies.
     hint = state.scenario.test
-      ? `Your wallet's real descriptor, so the device can check the change against it.`
-      : `So the device can verify this ${entry.policy} wallet's own change output.`;
+      ? t('descriptor.real')
+      : t('descriptor.change', { policy: entry.policy });
     meta = `${entry.policy} ${entry.script_label}`;
     text = data.descriptor;
     formats = data.descriptor_urs;
@@ -1128,7 +1147,7 @@ async function renderDescriptorStep() {
   // A forged descriptor may ship as text, which is not a UR
   const kind = state.descriptorUr.startsWith('crypto-')
     ? `ur:${state.descriptorUr}` : formats[state.descriptorUr].label;
-  $('descriptor-meta').textContent = `${meta} · single-frame ${kind}`;
+  $('descriptor-meta').textContent = `${meta} · ${t('descriptor.single', { kind })}`;
   // textContent, not markup: a descriptor's <0;1> would otherwise be read as HTML
   const shown = document.createElement('div');
   shown.className = 'addr';
@@ -1162,6 +1181,11 @@ function renderFlow() {
    some parse and then object to the descriptor the scenario presents. */
 function outcomePhrase(s) {
   const scr = s.expected_screen;
+  if (language === 'it') {
+    const outcomes = ['error', 'warn', 'spend', 'change', 'display', 'descriptor', 'unverified'];
+    const outcome = outcomes.includes(s.outcome) ? s.outcome : 'default';
+    return t(`test.${outcome}`, { screen: `<b>${scr}</b>` });
+  }
   switch (s.outcome) {
     case 'error': return `should abort to “<b>${scr}</b>”`;
     case 'warn': return `should warn “<b>${scr}</b>”, then let you continue`;
@@ -1186,12 +1210,12 @@ function renderTestBanner() {
   if (!s.test) { banner.hidden = true; banner.innerHTML = ''; return; }
   const seed = s.signing_seeds[0];
   const group = (state.index.test_pr_groups || []).find((g) => g.pr === s.pr);
-  const tag = group ? group.label : `PR #${s.pr}`;
+  const tag = group ? groupLabel(group) : `PR #${s.pr}`;
   banner.innerHTML = `
-    <strong>Test transaction (${tag})</strong>
+    <strong>${t('test.title', { tag })}</strong>
+    ${language === 'it' ? `<p class="qr-note">${t('test.english')}</p>` : ''}
     <p>${s.blurb}</p>
-    <p class="test-banner-do">Load <b>${seed}</b>'s seed below. On a device with the
-      fix, this ${outcomePhrase(s)}.</p>
+    <p class="test-banner-do">${t('test.instruction', { seed: `<b>${seed}</b>`, outcome: outcomePhrase(s) })}</p>
     ${s.expected ? `<p class="test-banner-note">${s.expected}</p>` : ''}`;
   banner.hidden = false;
 }
@@ -1751,7 +1775,7 @@ async function renderMessageView() {
     state.messageName = msgs[0].name;
   }
   buildChooser($('message-chooser'),
-    msgs.map((m) => ({ value: m.name, label: m.label })),
+    msgs.map((m) => ({ value: m.name, label: language === 'it' ? t(`message.${m.name.replace(/_testnet$/, '').replace(/-testnet$/, '')}`) : m.label })),
     (v) => v === state.messageName,
     (v) => { state.messageName = v; renderMessageView(); });
 
@@ -2007,7 +2031,7 @@ async function applyScenario(scenario, data) {
 
   // The blurb lives behind the "What's in this transaction?" accordion, above
   // the fold it was three lines of prose between the QR and the next step.
-  $('scenario-title').textContent = scenario.title;
+  $('scenario-title').textContent = scenarioTitle(scenario);
 
   renderFlow();
   await loadQr();
@@ -2029,7 +2053,7 @@ async function applyScenario(scenario, data) {
 const FRESH_TYPES = [
   { value: 'P2WPKH', label: 'Native SegWit' },
   { value: 'P2TR', label: 'Taproot' },
-  { value: 'P2SH-P2WPKH', label: 'Nested' },
+  { value: 'P2SH-P2WPKH', label: t('script.nested') },
   { value: 'P2PKH', label: 'Legacy' },
 ];
 
@@ -2055,7 +2079,7 @@ function freshEntry(ssqr, s) {
   return {
     id: s.id,
     fresh: true,
-    title: `${t('fresh.title')} · ${s.script_label}`,
+    title: `${t('fresh.title')} · ${language === 'it' ? t(`script.${s.script_type}`) : s.script_label}`,
     blurb: t('fresh.blurb'),
     script_type: s.script_type,
     script_label: s.script_label,
@@ -2201,7 +2225,7 @@ function renderFilters() {
     { key: 'sig_type', label: t('common.signing'),
       options: [{ value: 'all', label: t('common.all') },
                 ...uniq(inNetwork.map((s) => s.sig_type))
-                  .map((v) => ({ value: v, label: idx.sig_type_labels[v] || v }))] },
+                  .map((v) => ({ value: v, label: language === 'it' ? t(`sig.${v}`) : (idx.sig_type_labels[v] || v) }))] },
     // Human name alongside the abbreviation: "Native SegWit (P2WPKH)". The
     // abbreviation alone is jargon; the name alone loses precision.
     { key: 'script_type', label: t('picker.script'),
@@ -2210,7 +2234,7 @@ function renderFilters() {
                   .map((v) => ({ value: v, label: scriptLabel(v) }))] },
     { key: 'inputs', label: t('tx.inputs'),
       options: [{ value: 'all', label: t('common.all') },
-                ...counts.map((n) => ({ value: String(n), label: `${n} input${n === 1 ? '' : 's'}` }))] },
+                ...counts.map((n) => ({ value: String(n), label: inputCount(n) }))] },
   ];
 
   const box = $('filters');
@@ -2256,15 +2280,15 @@ function scenarioItem(s) {
   if (s.test) {
     // A test row leads with what to load and the screen it should trigger, the
     // only two things you need to run it on device.
-    b.innerHTML = `${tag}<strong>${s.title}</strong>
-      <span>Load ${s.signing_seeds[0]} · expects “${s.expected_screen}”</span>`;
+    b.innerHTML = `${tag}<strong>${scenarioTitle(s)}</strong>
+      <span>${t('test.picker', { seed: s.signing_seeds[0], screen: s.expected_screen })}</span>`;
   } else {
     // Just the input count, spelled out. Frame count and PSBT size were noise at
     // this size; the size now lives in "What's in this transaction?", where
     // there is room to read it.
-    const stress = s.tags.includes('stress test') ? ' · stress test' : '';
-    b.innerHTML = `${tag}<strong>${s.title}</strong>
-      <span>${s.num_inputs} input${s.num_inputs === 1 ? '' : 's'}${stress}</span>`;
+    const stress = s.tags.includes('stress test') ? ` · ${t('scenario.stress')}` : '';
+    b.innerHTML = `${tag}<strong>${scenarioTitle(s)}</strong>
+      <span>${inputCount(s.num_inputs)}${stress}</span>`;
   }
   b.addEventListener('click', () => { closePicker(); selectScenario(s.id); });
   return b;
@@ -2301,7 +2325,7 @@ function renderScenarioList() {
       (s) => s.test && s.pr === g.pr && s.network === state.filters.network);
     if (!tests.length) return;
     shownAnyTest = true;
-    list.appendChild(groupHead(g.label, g.blurb));
+    list.appendChild(groupHead(groupLabel(g), g.blurb));
     tests.forEach((s) => list.appendChild(scenarioItem(s)));
   });
   if (shownAnyTest) list.appendChild(groupHead(t('picker.demo')));
@@ -2331,7 +2355,7 @@ function renderPickerToggles() {
       renderScenarioList();
     });
     const span = document.createElement('span');
-    span.innerHTML = `${t('picker.show')} <b>${g.label}</b> <small>${t('picker.scenarios')}</small>`;
+    span.innerHTML = `${t('picker.show')} <b>${groupLabel(g)}</b> <small>${t('picker.scenarios')}</small>`;
     label.append(cb, span);
     box.appendChild(label);
   });

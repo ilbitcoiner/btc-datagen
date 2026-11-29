@@ -2062,6 +2062,13 @@ def _pr1088_self_transfer(signers, network, num_inputs, threshold):
     return _pr1088_psbt(signers, num_inputs, threshold, output_shape="self_transfer")
 
 
+def _pr1088_change_op_return(signers, network, num_inputs, threshold):
+    """Change and a 40-byte OP_RETURN, with no global xpubs: unverified. The OP_RETURN
+    screen comes after the change screen, so Proceed anyway leads there rather than to
+    signing, and BACK from it should skip the Caution screen."""
+    return build_op_return_psbt("direct_push", signers, "P2WSH", num_inputs, threshold)
+
+
 _TEST_BUILDERS = {
     "contradiction_singlesig": _d5_contradiction_singlesig,
     "contradiction_pays_us_claims_other": _d5_contradiction_pays_us_claims_other,
@@ -2147,6 +2154,7 @@ _TEST_BUILDERS = {
     "change_xpubs": _pr1088_change_xpubs,
     "partial_xpubs": _pr1088_partial_xpubs,
     "self_transfer_no_xpubs": _pr1088_self_transfer,
+    "change_op_return_no_xpubs": _pr1088_change_op_return,
 }
 
 # Kinds that need the wallet threshold passed through (multisig builders).
@@ -2165,7 +2173,7 @@ _MULTISIG_KINDS = {"contradiction_multisig", "contradiction_multisig_unclaimed",
                    "receive_branch_slot", "branch_pair_0_2", "multi_forgery",
                    "multi_descriptor", "mixed_path_change_xpubs", "unsorted_change",
                    "change_no_xpubs", "change_xpubs", "partial_xpubs",
-                   "self_transfer_no_xpubs"}
+                   "self_transfer_no_xpubs", "change_op_return_no_xpubs"}
 
 # PR #1047's kinds are registered from PR1047_CASES rather than listed by hand, so
 # the builder, the script type and the threshold requirement all come from the one

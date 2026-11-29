@@ -1025,9 +1025,13 @@ function scenarioBlurb(s) {
     ? `${inputCount(s.num_inputs)}. ${t(`blurb.${s.output_shape}`)}` : s.blurb;
 }
 
-function groupLabel(g) {
-  return language === 'it' && g.pr ? t(`pr.${g.pr}.label`) : g.label;
+function groupText(g, field) {
+  if (language !== 'it' || !g.pr) return g[field];
+  const key = `pr.${g.pr}.${field}`;
+  const translated = t(key);
+  return translated === key ? g[field] : translated;
 }
+function groupLabel(g) { return groupText(g, 'label'); }
 
 function renderTxSummary() {
   const s = state.scenarioData.summary;
@@ -2325,7 +2329,7 @@ function renderScenarioList() {
       (s) => s.test && s.pr === g.pr && s.network === state.filters.network);
     if (!tests.length) return;
     shownAnyTest = true;
-    list.appendChild(groupHead(groupLabel(g), g.blurb));
+    list.appendChild(groupHead(groupLabel(g), groupText(g, 'blurb')));
     tests.forEach((s) => list.appendChild(scenarioItem(s)));
   });
   if (shownAnyTest) list.appendChild(groupHead(t('picker.demo')));

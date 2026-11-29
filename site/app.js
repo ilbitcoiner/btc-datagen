@@ -1537,7 +1537,7 @@ function renderScanResult(report) {
     // transaction is never meant to go anywhere, so its body is just the signer:
     // the exact-match box below is the result that matters there.
     detail = language === 'it'
-      ? (state.scenario.fresh ? t('scan.signedBy', { who }) : `${threshold > 1
+      ? (state.scenario.fresh ? t('scan.freshSigned') : `${threshold > 1
         ? t('scan.multisigDone', { who, threshold, cosigners })
         : (who ? t('scan.signedBy', { who }) : '')} ${t('scan.broadcast')}`.trim())
       : state.scenario.fresh ? `Signed by ${who}.` : `${threshold > 1

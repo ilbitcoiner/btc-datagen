@@ -28,6 +28,9 @@
  */
 'use strict';
 
+import { initLanguage, t, language } from './i18n.js';
+initLanguage();
+
 const QUIET_ZONE = 4;           // modules; spec minimum, vs Sparrow's on-screen 2
 // The handmade card runs a tighter margin: the guide strip already sits between
 // the quiet zone and the grid, so a full 4-module zone on top of that left a
@@ -954,7 +957,7 @@ function updatePlaybackControls() {
   $('fps-control').hidden = !animated;
   $('playpause').hidden = !animated;
   $('step-frame').hidden = !animated;
-  $('playpause').textContent = player.playing ? 'Pause' : 'Play';
+  $('playpause').textContent = player.playing ? t('qr.pause') : t('qr.play');
   $('step-frame').disabled = player.playing;
 }
 
@@ -1000,10 +1003,10 @@ function truncatedAddr(address) {
    none moves no money and gets a quiet gray one. */
 function outputPill(o) {
   switch (o.kind) {
-    case 'external': return ['pill-external', 'recipient'];
-    case 'change': return ['pill-change', 'change'];
+    case 'external': return ['pill-external', t('tx.recipient')];
+    case 'change': return ['pill-change', t('tx.changeOutput')];
     case 'op_return': return [o.value > 0 ? 'pill-burn' : 'pill-op-return', 'OP_RETURN'];
-    default: return ['pill-change', 'self-transfer'];
+    default: return ['pill-change', t('tx.selfTransfer')];
   }
 }
 
@@ -1025,15 +1028,15 @@ function renderTxSummary() {
   $('tx-summary').innerHTML = `
     ${sc.test ? '' : `<p class="qr-note" style="margin-top:0">${sc.blurb}</p>`}
     <table class="kv">
-      <tr><th>Inputs</th><td class="num">${s.num_inputs} · ${
-        s.input_amount === null ? 'amount not stated' : sats(s.input_amount)}</td></tr>
+      <tr><th>${t('tx.inputs')}</th><td class="num">${s.num_inputs} · ${
+        s.input_amount === null ? t('tx.amountUnknown') : sats(s.input_amount)}</td></tr>
       ${rows}
-      <tr><th>Network fee</th><td class="num">${
-        s.fee === null ? 'not knowable' : sats(s.fee)}</td></tr>
-      <tr><th>PSBT size</th><td class="num">${state.scenarioData.psbt_bytes.toLocaleString()} bytes</td></tr>
+      <tr><th>${t('tx.fee')}</th><td class="num">${
+        s.fee === null ? t('tx.feeUnknown') : sats(s.fee)}</td></tr>
+      <tr><th>${t('tx.size')}</th><td class="num">${state.scenarioData.psbt_bytes.toLocaleString()} bytes</td></tr>
     </table>
     ${sc.summary_note ? `<p class="qr-note qr-note-warn">${sc.summary_note}</p>` : ''}
-    <p class="qr-note">Signable, but unbroadcastable, these UTXOs do not exist.</p>`;
+    <p class="qr-note">${t('tx.fake')}</p>`;
 }
 
 /* ---------- signing path: the seed step ----------------------------------- */
@@ -1047,15 +1050,11 @@ async function renderSeedStep() {
   // The check is for people on their own and new to this, so it says what a SeedQR
   // is before showing one: the demo has someone at the table to explain.
   $('seed-hint').textContent = state.scenario.fresh
-    ? 'A SeedQR is a seed phrase drawn as a QR code. Scanning one is much faster and '
-      + 'easier than typing all 12 or 24 words into the SeedSigner. A real SeedQR is '
-      + 'always drawn by hand. This page simulates a hand-drawn SeedQR on paper. It '
-      + 'holds your test key: use it for this test only, never for real bitcoin. '
-      + 'Scan it with your SeedSigner.'
+    ? t('seed.testHint')
     : multi
       ? `You retrieve your handmade SeedQR. ${state.scenario.threshold}-of-${seeds.length} `
         + `multisig, sign with any ${state.scenario.threshold}, one at a time.`
-      : 'You retrieve your handmade SeedQR.';
+      : t('seed.retrieve');
 
   const chooser = $('seed-chooser');
   chooser.hidden = !multi;
@@ -1087,7 +1086,7 @@ async function renderSeedStep() {
   $('seed-words').innerHTML = `
     <div class="words" style="grid-template-rows: repeat(${wordRows}, auto)">${words}</div>
     <table class="kv" style="margin-top:10px">
-      <tr><th>Master fingerprint</th><td class="mono">${data.master_fingerprint}</td></tr>
+      <tr><th>${t('seed.fingerprint')}</th><td class="mono">${data.master_fingerprint}</td></tr>
     </table>`;
 }
 
@@ -1265,7 +1264,7 @@ function resetScanUi() {
   const start = $('scan-start');
   start.hidden = false;
   start.disabled = false;
-  start.textContent = 'Start camera';
+  start.textContent = t('scan.start');
   $('scan-stage').hidden = true;
   $('scan-progress').hidden = true;
   $('scan-cells').innerHTML = '';
@@ -1278,7 +1277,7 @@ function resetScanUi() {
 async function startScan() {
   const start = $('scan-start');
   start.disabled = true;
-  start.textContent = 'Starting camera…';
+  start.textContent = t('scan.starting');
   $('scan-result').hidden = true;
 
   const { SignedPsbtScanner } = await import('./scan.js');
@@ -1292,7 +1291,7 @@ async function startScan() {
   if (!await scanner.start()) {          // start() already reported why
     scanner = null;
     start.disabled = false;
-    start.textContent = 'Start camera';
+    start.textContent = t('scan.start');
     return;
   }
   start.hidden = true;
@@ -1314,7 +1313,7 @@ function renderScanProgress(p) {
       // Named separately because it is a genuinely different event: the decoder
       // solved that fragment out of XOR'd frames rather than ever seeing it.
       + (p.reconstructed ? ` · ${p.reconstructed} rebuilt from mixed frames` : '')
-    : 'looking for the first frame…';
+    : t('scan.wait');
 
   const cells = $('scan-cells');
   if (p.expected && cells.childElementCount !== p.expected) {
@@ -1392,7 +1391,7 @@ function checkSigList() {
     const sig = [...perInput.values()][0];
     if (!sig) {
       return `<li class="sig-row sig-missing"><span class="sig-mark">·</span>`
-        + `Input ${i + 1}<span class="sig-hex">not signed yet</span></li>`;
+        + `Input ${i + 1}<span class="sig-hex">${t('scan.notSigned')}</span></li>`;
     }
     const same = sig.identical === true;
     const rs = sigCore(sig);
@@ -1469,8 +1468,8 @@ function renderScanResult(report) {
     // hardware signer exists to make impossible to fake.
     cls = 'scan-bad';
     mark = '✗';
-    headline = 'That is a different transaction';
-    detail = 'The device returned a transaction that is not the one shown above.';
+    headline = t('scan.wrongTx');
+    detail = t('scan.wrongTxDetail');
   } else if (differ > 0) {
     // Ahead of everything but a wrong transaction, and sticky across scans:
     // these signatures verify, so the transaction would broadcast fine, which is
@@ -1478,7 +1477,7 @@ function renderScanResult(report) {
     // the signing got; the verdict is about the device.
     cls = 'scan-bad scan-alarm';
     mark = '✗';
-    headline = 'Signature mismatch';
+    headline = t('scan.mismatch');
     // The check is read by people on their own and new to this, so it says the
     // same thing in plain words, without "nonce" or the attack's name.
     const n = report.inputs.length;
@@ -1495,12 +1494,12 @@ function renderScanResult(report) {
   } else if (report.anyInvalid) {
     cls = 'scan-bad';
     mark = '✗';
-    headline = 'A signature did not check out';
-    detail = 'This is the right transaction, but a signature on it failed verification.';
+    headline = t('scan.invalid');
+    detail = t('scan.invalidDetail');
   } else if (enough) {
     cls = 'scan-ok';
     mark = '✓';
-    headline = 'Signed and verified';
+    headline = t('scan.verified');
     const cosigners = state.scenario.signing_seeds.length;
     // The headline already makes the verification claim, so the body closes the
     // loop instead: this is where a real transfer ends, and without saying so
@@ -1515,7 +1514,7 @@ function renderScanResult(report) {
       wallet software would then broadcast the transaction to the network.`;
   } else if (valid > 0) {
     mark = '◐';
-    headline = 'Partly signed';
+    headline = t('scan.partial');
     // Rescanning the same cosigner is the obvious thing to try when nothing
     // seems to be happening, so name it rather than silently showing the same
     // numbers a second time.
@@ -1527,8 +1526,8 @@ function renderScanResult(report) {
          seed, scan the transaction above again, and read that signature back here
          too, they add up.`;
   } else {
-    headline = 'Not signed yet';
-    detail = 'This is the transaction that was sent, unchanged and with no signatures on it.';
+    headline = t('scan.unsigned');
+    detail = t('scan.unsignedDetail');
   }
 
   // Deliberately NOT an "inputs signed" row. It counted inputs that had reached
@@ -1538,9 +1537,9 @@ function renderScanResult(report) {
   // only those, and say how many are outstanding rather than making them
   // subtract.
   const rows = `
-    <tr><th>Valid signatures</th><td class="num">${valid} of ${needed}</td></tr>
+    <tr><th>${t('scan.valid')}</th><td class="num">${valid} ${t('common.of')} ${needed}</td></tr>
     ${valid < needed
-      ? `<tr><th>Still needed</th><td class="num">${needed - valid}</td></tr>`
+      ? `<tr><th>${t('scan.needed')}</th><td class="num">${needed - valid}</td></tr>`
       : ''}`;
 
   // The reassurance half of the nonce check, as prominent as the alarm half.
@@ -1556,17 +1555,17 @@ function renderScanResult(report) {
   if (exact && check) {
     const all = compared === n;
     callout = `<div class="nonce-check">
-         <strong>✓ Exact match</strong>
+         <strong>✓ ${t('scan.exact')}</strong>
          <p>${inputsSentence(n)} ${all
            ? (n === 1 ? 'The signature is' : `All ${numWord(n)} signatures are`)
            : `The ${numWord(compared)} ${compared === 1 ? 'signature' : 'signatures'} so `
              + `far ${compared === 1 ? 'is' : 'are'}`} exactly what this test expected:</p>
          ${checkSigList()}
-         ${all ? '<p>Your SeedSigner passed this test.</p>' : ''}
+         ${all ? `<p>${t('scan.passed')}</p>` : ''}
        </div>`;
   } else if (exact) {
     callout = `<div class="nonce-check">
-         <strong>✓ Exact match</strong>
+         <strong>✓ ${t('scan.exact')}</strong>
          <p>${compared === 1 ? 'Identical' : 'Every signature is identical'} to the
            one this page computed with the same key. The device's nonce came from the
            key and the transaction alone, so nothing is hidden in
@@ -1586,17 +1585,17 @@ function renderScanResult(report) {
   // going, the auto table layout splits the difference and wraps the id into a
   // ragged column two characters wide. Nothing in a two-column key/value table
   // handles both a short right-aligned number and a long identifier.
-  const footer = `<p class="scan-txid"><span>Transaction</span>${truncatedAddr(report.txid)}</p>`;
+  const footer = `<p class="scan-txid"><span>${t('scan.transaction')}</span>${truncatedAddr(report.txid)}</p>`;
 
   scanResultBox(cls, mark, headline, detail, check && callout ? '' : rows, footer,
-    'Scan again', callout);
+    t('scan.again'), callout);
 }
 
 function showScanError(message) {
   if (scanner) { scanner.stop(); scanner = null; }
   $('scan-stage').hidden = true;
   $('scan-progress').hidden = true;
-  scanResultBox('scan-bad', '✗', 'Camera', message, '', '', 'Try again');
+  scanResultBox('scan-bad', '✗', t('scan.camera'), message, '', '', t('scan.try'));
 }
 
 /* ---------- "verify an address" view -------------------------------------- */
@@ -1723,7 +1722,7 @@ async function renderOnlySeedView() {
   $('only-seed-words').innerHTML = `
     <div class="words" style="grid-template-rows: repeat(${wordRows}, auto)">${words}</div>
     <table class="kv" style="margin-top:10px">
-      <tr><th>Master fingerprint</th><td class="mono">${data.master_fingerprint}</td></tr>
+      <tr><th>${t('seed.fingerprint')}</th><td class="mono">${data.master_fingerprint}</td></tr>
     </table>`;
 }
 
@@ -1803,7 +1802,7 @@ async function renderHandmadeSeed(seedName, opts) {
   $(opts.wordsId).innerHTML = `
     <div class="words" style="grid-template-rows: repeat(${wordRows}, auto)">${words}</div>
     <table class="kv" style="margin-top:10px">
-      <tr><th>Master fingerprint</th><td class="mono">${seed.master_fingerprint}</td></tr>
+      <tr><th>${t('seed.fingerprint')}</th><td class="mono">${seed.master_fingerprint}</td></tr>
     </table>`;
 }
 
@@ -2082,7 +2081,7 @@ function freshSeed(ssqr, s) {
 let freshToken = 0;
 async function newFreshKey() {
   const token = ++freshToken;
-  $('scenario-title').textContent = 'Making a random test key…';
+  $('scenario-title').textContent = t('fresh.making');
   $('fresh-new').disabled = true;
   try {
     const [fk, ssqr] = await Promise.all([loadFreshkey(), loadSsqr()]);
@@ -2100,7 +2099,7 @@ async function newFreshKey() {
   }
 }
 
-const TX_HINT = 'Wallet software like Sparrow builds the transaction and shows it as a QR.';
+const TX_HINT = t('tx.walletHint');
 
 function setCheckChrome(on) {
   $('open-picker').hidden = on;
@@ -2109,13 +2108,11 @@ function setCheckChrome(on) {
   $('check-intro').hidden = !on;
   // Here the page, not a wallet, made the transaction up, and the steps say "test"
   // so nobody takes either for the real thing.
-  $('tx-title').textContent = on ? 'Scan the test transaction' : 'Scan the transaction';
+  $('tx-title').textContent = on ? t('tx.scanTest') : t('tx.scan');
   $('tx-hint').textContent = on
-    ? 'This is a new, random, fake transaction. Only the test key in step 2 can sign '
-      + 'it. There is no real bitcoin in this transaction. The test key does not '
-      + 'secure any bitcoin either. Scan it with your SeedSigner.'
+    ? t('tx.testHint')
     : TX_HINT;
-  $('seed-title').textContent = on ? 'Load the test key' : 'Load the seed';
+  $('seed-title').textContent = on ? t('seed.loadTest') : t('seed.load');
 }
 
 /* The script-type choice. Switching makes a new key for the new type. */
@@ -2190,20 +2187,20 @@ function renderFilters() {
   }
 
   const defs = [
-    { key: 'network', label: 'Network',
+    { key: 'network', label: t('common.network'),
       options: [{ value: 'main', label: 'Mainnet' }, { value: 'test', label: 'Testnet' }] },
-    { key: 'sig_type', label: 'Signing',
-      options: [{ value: 'all', label: 'All' },
+    { key: 'sig_type', label: t('common.signing'),
+      options: [{ value: 'all', label: t('common.all') },
                 ...uniq(inNetwork.map((s) => s.sig_type))
                   .map((v) => ({ value: v, label: idx.sig_type_labels[v] || v }))] },
     // Human name alongside the abbreviation: "Native SegWit (P2WPKH)". The
     // abbreviation alone is jargon; the name alone loses precision.
     { key: 'script_type', label: 'Script type',
-      options: [{ value: 'all', label: 'All' },
+      options: [{ value: 'all', label: t('common.all') },
                 ...uniq(forSig.map((s) => s.script_type))
                   .map((v) => ({ value: v, label: scriptLabel(v) }))] },
     { key: 'inputs', label: 'Inputs',
-      options: [{ value: 'all', label: 'All' },
+      options: [{ value: 'all', label: t('common.all') },
                 ...counts.map((n) => ({ value: String(n), label: `${n} input${n === 1 ? '' : 's'}` }))] },
   ];
 

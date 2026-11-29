@@ -48,4 +48,11 @@ for (const shape of ['change', 'full_spend', 'self_transfer', 'multi_recipient']
 for (const script of ['P2WPKH','P2SH-P2WPKH','P2TR','P2PKH','P2WSH','P2SH-P2WSH','P2SH']) {
   assert.ok(Object.hasOwn(en, 'script.' + script));
 }
+for (const pr of ['1013', '1032', '1044', '1040', '1046', '1047', '995', '1041', '1060', '1073', '1042', '1043', '1087', '1088', 'dev']) {
+  for (const field of ['label', 'blurb']) {
+    const key = 'pr.' + pr + '.' + field;
+    assert.ok(Object.hasOwn(en, key), key);
+    assert.notEqual(italian[key], en[key], key);
+  }
+}
 console.log('PASS: locale contract (' + Object.keys(en).length + ' keys).');

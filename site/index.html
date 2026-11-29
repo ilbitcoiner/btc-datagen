@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>SeedSigner test data</title>
+<title data-i18n="site.title">SeedSigner test data</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,13 +14,13 @@
 
 <!-- Doubles as the site title: the logo makes it read as tappable. -->
 <header class="banner">
-  <button type="button" id="home" class="banner-home" title="Back to the start">
+  <button type="button" id="home" class="banner-home" title="Back to the start" data-i18n-title="site.home">
     <img class="banner-logo" src="seedsigner-logo.svg" alt="SeedSigner">
-    <span class="banner-title">test data</span>
+    <span class="banner-title"><span data-i18n="site.shortTitle">test data</span></span>
   </button>
   <span class="banner-text">
     <span class="banner-warn" aria-hidden="true">⚠︎</span>
-    Never use with real funds
+    <span data-i18n="site.warning">Never use with real funds</span>
   </span>
 </header>
 
@@ -33,24 +33,32 @@
        The group headings are the only words that are not buttons: they say which
        buttons are the demo and which one is for testing your own device. -->
   <section id="view-home">
+    <div class="language-control">
+      <label for="site-language" data-i18n="site.language">Language</label>
+      <select id="site-language" class="btn">
+        <option value="en" lang="en">English</option>
+        <option value="it" lang="it">Italiano</option>
+      </select>
+    </div>
+
     <p class="view-intro-warn">
-      Fake data, public demo keys. Never use with real bitcoin.
+      <span data-i18n="site.demoWarning">Fake data, public demo keys. Never use with real bitcoin.</span>
     </p>
 
     <section class="landing-group" aria-labelledby="group-demo">
-      <h2 class="landing-group-title" id="group-demo">Demo</h2>
+      <h2 class="landing-group-title" id="group-demo"><span data-i18n="site.demo">Demo</span></h2>
       <div class="activities">
         <button type="button" class="activity activity-lead" data-goto="sign">
-          Sign a transaction
+          <span data-i18n="activity.sign">Sign a transaction</span>
         </button>
         <button type="button" class="activity" data-goto="seed">
-          Load a seed
+          <span data-i18n="activity.seed">Load a seed</span>
         </button>
         <button type="button" class="activity" data-goto="verify">
-          Verify an address
+          <span data-i18n="activity.verify">Verify an address</span>
         </button>
         <button type="button" class="activity" data-goto="message">
-          Sign a message
+          <span data-i18n="activity.message">Sign a message</span>
         </button>
       </div>
     </section>
@@ -59,11 +67,11 @@
          key made on the spot, so firmware written to recognize this site's
          published seeds has nothing to recognize. -->
     <section class="landing-group" aria-labelledby="group-test">
-      <h2 class="landing-group-title" id="group-test">Testing and verification</h2>
+      <h2 class="landing-group-title" id="group-test"><span data-i18n="site.testing">Testing and verification</span></h2>
       <div class="activities">
         <button type="button" class="activity activity-lead activity-check" data-goto="check">
-          Check my SeedSigner
-          <small>Tests its signatures with a random test key</small>
+          <span data-i18n="activity.check">Check my SeedSigner</span>
+          <small><span data-i18n="activity.checkHint">Tests its signatures with a random test key</span></small>
         </button>
       </div>
     </section>
@@ -79,31 +87,31 @@
          their own, many of them new to all of this, so it says why it matters
          before asking them to scan anything. -->
     <section class="check-intro" id="check-intro" hidden>
-      <h2>Why check your SeedSigner?</h2>
-      <p>A SeedSigner running tampered software can use its signatures to secretly
+      <h2><span data-i18n="check.why">Why check your SeedSigner?</span></h2>
+      <p><span data-i18n="check.risk">A SeedSigner running tampered software can use its signatures to secretly
         expose your seed. Whoever tampered with it can then read your seed off the
-        blockchain and take your bitcoin.</p>
-      <p>An honest SeedSigner follows a fixed recipe. That means for a given key and
+        blockchain and take your bitcoin.</span></p>
+      <p><span data-i18n="check.expected">An honest SeedSigner follows a fixed recipe. That means for a given key and
         transaction, this test can calculate the exact signature your SeedSigner
         should make. The test then compares that expected signature with your
-        SeedSigner's actual signature.</p>
-      <p>If the actual signature does not match the expected signature, that is
-        evidence your SeedSigner may have been tampered with.</p>
-      <p>The test creates a new random test key for you each time, so a tampered
-        device can't recognize it as a test.</p>
-      <h3>Is it safe to run?</h3>
-      <p>Yes. For this test, the only key to load into your SeedSigner is the test
+        SeedSigner's actual signature.</span></p>
+      <p><span data-i18n="check.mismatch">If the actual signature does not match the expected signature, that is
+        evidence your SeedSigner may have been tampered with.</span></p>
+      <p><span data-i18n="check.random">The test creates a new random test key for you each time, so a tampered
+        device can't recognize it as a test.</span></p>
+      <h3><span data-i18n="check.safeTitle">Is it safe to run?</span></h3>
+      <p><span data-i18n="check.safe">Yes. For this test, the only key to load into your SeedSigner is the test
         key. Your real seed is not part of this test. The test key is used once
         and thrown away. It has never secured any bitcoin. The test transaction is
-        fake too. So even a tampered SeedSigner has nothing of value to expose.</p>
-      <p>Nothing from the test leaves your browser.</p>
+        fake too. So even a tampered SeedSigner has nothing of value to expose.</span></p>
+      <p><span data-i18n="check.local">Nothing from the test leaves your browser.</span></p>
     </section>
 
     <!-- STEP 1, the transaction -->
     <section class="step" id="step-tx">
-      <h2 class="step-title"><span class="step-num">1</span> <span id="tx-title">Scan the transaction</span></h2>
-      <p class="step-hint" id="tx-hint">Wallet software like Sparrow builds the
-        transaction and shows it as a QR.</p>
+      <h2 class="step-title"><span class="step-num">1</span> <span id="tx-title"><span data-i18n="tx.scan">Scan the transaction</span></span></h2>
+      <p class="step-hint" id="tx-hint"><span data-i18n="tx.walletHint">Wallet software like Sparrow builds the
+        transaction and shows it as a QR.</span></p>
 
       <!-- Which transaction this is, and the way to pick another, sit directly
            above the QR: the name labels the thing below it, and "Change" is
@@ -114,8 +122,8 @@
         <div class="scenario-head-text">
           <h1 id="scenario-title">…</h1>
         </div>
-        <button id="open-picker" class="btn btn-ghost">Change<span aria-hidden="true"> ▾</span></button>
-        <button id="fresh-new" class="btn btn-ghost" hidden>New key</button>
+        <button id="open-picker" class="btn btn-ghost"><span data-i18n="tx.change">Change</span><span aria-hidden="true"> ▾</span></button>
+        <button id="fresh-new" class="btn btn-ghost" hidden><span data-i18n="tx.newKey">New key</span></button>
       </div>
 
       <!-- The check only: which kind of wallet the random test key is. -->
@@ -129,37 +137,37 @@
 
       <div class="qr-stage" id="qr-stage">
         <div class="qr-card">
-          <canvas id="qr-canvas" aria-label="Transaction QR code"></canvas>
+          <canvas id="qr-canvas" aria-label="Transaction QR code" data-i18n-aria-label="qr.transaction"></canvas>
         </div>
         <div class="qr-meta">
           <span id="qr-progress">…</span>
-          <button id="qr-expand" class="btn btn-tiny">Fullscreen</button>
+          <button id="qr-expand" class="btn btn-tiny"><span data-i18n="qr.fullscreen">Fullscreen</span></button>
         </div>
       </div>
 
       <!-- Everything optional is folded away. Default is UR / Normal / 5 fps,
            which is what a demo wants; the knobs are for when it won't scan. -->
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div>
           <div class="controls">
             <div class="control">
-              <label>Format</label>
+              <label><span data-i18n="qr.format">Format</span></label>
               <div class="segmented" id="format-seg"></div>
             </div>
             <div class="control">
-              <label>Density</label>
+              <label><span data-i18n="qr.density">Density</span></label>
               <div class="segmented" id="density-seg"></div>
             </div>
             <div class="control control-wide" id="fps-control">
-              <label>Speed <span id="fps-value" class="mono">5 fps</span></label>
+              <label><span data-i18n="qr.speed">Speed</span> <span id="fps-value" class="mono">5 fps</span></label>
               <input type="range" id="fps-slider" min="0.5" max="10" step="0.5" value="5">
             </div>
             <div class="control">
-              <button id="playpause" class="btn btn-block">Pause</button>
+              <button id="playpause" class="btn btn-block"><span data-i18n="qr.pause">Pause</span></button>
             </div>
             <div class="control">
-              <button id="step-frame" class="btn btn-block" disabled>Next frame</button>
+              <button id="step-frame" class="btn btn-block" disabled><span data-i18n="qr.next">Next frame</span></button>
             </div>
           </div>
           <p class="qr-note" id="qr-note"></p>
@@ -167,7 +175,7 @@
       </details>
 
       <details class="details">
-        <summary>What's in this transaction?</summary>
+        <summary><span data-i18n="tx.summary">What's in this transaction?</span></summary>
         <div id="tx-summary"></div>
       </details>
 
@@ -175,7 +183,7 @@
 
     <!-- STEP 2, the seed -->
     <section class="step" id="step-seed">
-      <h2 class="step-title"><span class="step-num">2</span> <span id="seed-title">Load the seed</span></h2>
+      <h2 class="step-title"><span class="step-num">2</span> <span id="seed-title"><span data-i18n="seed.load">Load the seed</span></span></h2>
       <p class="step-hint" id="seed-hint"></p>
 
       <div class="chooser" id="seed-chooser"></div>
@@ -183,7 +191,7 @@
       <div class="qr-stage">
         <div class="fold" id="seed-fold">
           <div class="qr-card qr-card-paper">
-            <canvas id="seed-canvas" aria-label="SeedQR code"></canvas>
+            <canvas id="seed-canvas" aria-label="SeedQR code" data-i18n-aria-label="seed.code"></canvas>
           </div>
           <div class="fold-stage" aria-hidden="true">
             <div class="fold-half fold-upper"></div>
@@ -197,35 +205,35 @@
               </div>
             </div>
             <div class="fold-prompt">
-              <button type="button" class="btn btn-primary fold-open">Unfold the paper</button>
+              <button type="button" class="btn btn-primary fold-open"><span data-i18n="seed.unfold">Unfold the paper</span></button>
             </div>
           </div>
         </div>
       </div>
 
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div class="control">
-          <label>SeedQR type</label>
+          <label><span data-i18n="seed.type">SeedQR type</span></label>
           <div class="segmented" id="seedqr-seg"></div>
         </div>
       </details>
 
       <details class="details">
-        <summary>Show the words in plain text</summary>
+        <summary><span data-i18n="seed.showWords">Show the words in plain text</span></summary>
         <div id="seed-words"></div>
       </details>
 
       <div class="seed-facts">
-        <h3>What is a SeedQR?</h3>
+        <h3><span data-i18n="seed.what">What is a SeedQR?</span></h3>
         <ul>
-          <li><strong>It is your private key.</strong> Scanning it is the
-              same as typing in every word of the seed phrase.</li>
-          <li><strong>Transcribe it by hand</strong> onto paper or steel, copying
-              the grid from the device's own transcription screen.</li>
-          <li><strong>Never photograph it, never make one digitally.</strong>
-              Phones and computers sync, back up and cache without asking, and a
-              copy you didn't know about is a copy you can't destroy.</li>
+          <li><strong><span data-i18n="seed.privateKey">It is your private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
+              same as typing in every word of the seed phrase.</span></li>
+          <li><strong><span data-i18n="seed.hand">Transcribe it by hand</span></strong> <span data-i18n="seed.handDetail">onto paper or steel, copying
+              the grid from the device's own transcription screen.</span></li>
+          <li><strong><span data-i18n="seed.neverPhoto">Never photograph it, never make one digitally.</span></strong>
+              <span data-i18n="seed.photoRisk">Phones and computers sync, back up and cache without asking, and a
+              copy you didn't know about is a copy you can't destroy.</span></li>
         </ul>
       </div>
 
@@ -235,26 +243,26 @@
          verification: it's what lets the device recognise its own change
          outputs while reviewing the transaction. -->
     <section class="step" id="step-descriptor" hidden>
-      <h2 class="step-title"><span class="step-num">3</span> Load the wallet descriptor</h2>
+      <h2 class="step-title"><span class="step-num">3</span> <span data-i18n="descriptor.load">Load the wallet descriptor</span></h2>
       <p class="step-hint" id="descriptor-hint"></p>
 
       <div class="qr-stage">
         <div class="qr-card">
-          <canvas id="descriptor-canvas" aria-label="Wallet descriptor QR code"></canvas>
+          <canvas id="descriptor-canvas" aria-label="Wallet descriptor QR code" data-i18n-aria-label="descriptor.code"></canvas>
         </div>
         <div class="qr-meta"><span id="descriptor-meta"></span></div>
       </div>
 
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div class="control">
-          <label>UR type</label>
+          <label><span data-i18n="descriptor.type">UR type</span></label>
           <div class="segmented" id="descriptor-seg"></div>
         </div>
       </details>
 
       <details class="details">
-        <summary>Show the descriptor text</summary>
+        <summary><span data-i18n="descriptor.show">Show the descriptor text</span></summary>
         <div id="descriptor-text"></div>
       </details>
 
@@ -266,11 +274,11 @@
          number is filled in by renumberSteps(), because the descriptor step
          above comes and goes with the wallet policy. -->
     <section class="step" id="step-scan">
-      <h2 class="step-title"><span class="step-num"></span> Read the signature back</h2>
-      <p class="step-hint">The SeedSigner shows the signed transaction as an
-        animated QR. Point the camera at it.</p>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="scan.read">Read the signature back</span></h2>
+      <p class="step-hint"><span data-i18n="scan.hint">The SeedSigner shows the signed transaction as an
+        animated QR. Point the camera at it.</span></p>
 
-      <button id="scan-start" class="btn btn-primary btn-block">Start camera</button>
+      <button id="scan-start" class="btn btn-primary btn-block"><span data-i18n="scan.start">Start camera</span></button>
 
       <div class="scan-stage" id="scan-stage" hidden>
         <video id="scan-video" playsinline muted disablepictureinpicture></video>
@@ -286,7 +294,7 @@
              "how much has come back" display. -->
         <div class="scan-cells" id="scan-cells"></div>
         <p class="qr-note" id="scan-note"></p>
-        <button id="scan-cancel" class="btn btn-block">Stop</button>
+        <button id="scan-cancel" class="btn btn-block"><span data-i18n="scan.stop">Stop</span></button>
       </div>
 
       <div id="scan-result" hidden></div>
@@ -295,15 +303,15 @@
 
   <!-- ============ LOAD A SEED ============ -->
   <section id="view-seed" hidden>
-    <h1 class="view-title">Load a seed</h1>
-    <p class="view-intro">You retrieve your handmade SeedQR. On the device: <em>Seeds &rsaquo; Load a seed &rsaquo; Scan</em>.</p>
+    <h1 class="view-title"><span data-i18n="activity.seed">Load a seed</span></h1>
+    <p class="view-intro"><span data-i18n="device.seed">You retrieve your handmade SeedQR. On the device:</span> <em>Seeds &rsaquo; Load a seed &rsaquo; Scan</em>.</p>
 
     <div class="chooser" id="only-seed-chooser"></div>
 
     <div class="qr-stage">
       <div class="fold" id="only-seed-fold">
           <div class="qr-card qr-card-paper">
-            <canvas id="only-seed-canvas" aria-label="SeedQR code"></canvas>
+            <canvas id="only-seed-canvas" aria-label="SeedQR code" data-i18n-aria-label="seed.code"></canvas>
           </div>
           <div class="fold-stage" aria-hidden="true">
             <div class="fold-half fold-upper"></div>
@@ -317,17 +325,17 @@
               </div>
             </div>
             <div class="fold-prompt">
-              <button type="button" class="btn btn-primary fold-open">Unfold the paper</button>
+              <button type="button" class="btn btn-primary fold-open"><span data-i18n="seed.unfold">Unfold the paper</span></button>
             </div>
           </div>
         </div>
     </div>
 
     <details class="details">
-      <summary>QR options</summary>
+      <summary><span data-i18n="qr.options">QR options</span></summary>
       <div>
         <div class="control">
-          <label>SeedQR type</label>
+          <label><span data-i18n="seed.type">SeedQR type</span></label>
           <div class="segmented" id="only-seedqr-seg"></div>
         </div>
         <p class="qr-note" id="only-seed-note"></p>
@@ -335,31 +343,31 @@
     </details>
 
     <details class="details">
-      <summary>Show the words in plain text</summary>
+      <summary><span data-i18n="seed.showWords">Show the words in plain text</span></summary>
       <div id="only-seed-words"></div>
     </details>
 
     <div class="seed-facts">
-      <h3>What is a SeedQR?</h3>
+      <h3><span data-i18n="seed.what">What is a SeedQR?</span></h3>
       <ul>
-        <li><strong>It is your private key.</strong> Scanning it is the
-              same as typing in every word of the seed phrase.</li>
-        <li><strong>Transcribe it by hand</strong> onto paper or steel, copying
-            the grid from the device's own transcription screen.</li>
-        <li><strong>Never photograph it, never make one digitally.</strong>
-            Phones and computers sync, back up and cache without asking, and a
-            copy you didn't know about is a copy you can't destroy.</li>
+        <li><strong><span data-i18n="seed.privateKey">It is your private key.</span></strong> <span data-i18n="seed.scanWords">Scanning it is the
+              same as typing in every word of the seed phrase.</span></li>
+        <li><strong><span data-i18n="seed.hand">Transcribe it by hand</span></strong> <span data-i18n="seed.handDetail">onto paper or steel, copying
+            the grid from the device's own transcription screen.</span></li>
+        <li><strong><span data-i18n="seed.neverPhoto">Never photograph it, never make one digitally.</span></strong>
+            <span data-i18n="seed.photoRisk">Phones and computers sync, back up and cache without asking, and a
+            copy you didn't know about is a copy you can't destroy.</span></li>
       </ul>
     </div>
   </section>
 
   <!-- ============ VERIFY AN ADDRESS ============ -->
   <section id="view-verify" hidden>
-    <h1 class="view-title">Verify an address</h1>
-    <p class="view-intro">On the device: <em>Tools &rsaquo; Verify Address</em>.</p>
+    <h1 class="view-title"><span data-i18n="activity.verify">Verify an address</span></h1>
+    <p class="view-intro"><span data-i18n="device.on">On the device:</span> <em>Tools &rsaquo; Verify Address</em>.</p>
 
     <div class="control">
-      <label>Wallet</label>
+      <label><span data-i18n="address.wallet">Wallet</span></label>
       <select id="verify-wallet" class="btn btn-block"></select>
     </div>
 
@@ -367,11 +375,11 @@
          Verify Address at an address, and only then does it need to know what
          to check it against. -->
     <section class="step">
-      <h2 class="step-title"><span class="step-num"></span> Scan the address</h2>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="address.scan">Scan the address</span></h2>
       <div class="chooser" id="verify-address-chooser"></div>
       <div class="qr-stage">
         <div class="qr-card">
-          <canvas id="verify-address-canvas" aria-label="Bitcoin address QR code"></canvas>
+          <canvas id="verify-address-canvas" aria-label="Bitcoin address QR code" data-i18n-aria-label="address.code"></canvas>
         </div>
         <div class="qr-meta"><span id="verify-address-meta" class="mono"></span></div>
       </div>
@@ -381,13 +389,13 @@
          that is what it asks for after the scan. There is no single-sig wallet
          descriptor to load, SeedSigner does not support importing one. -->
     <section class="step" id="verify-step-seed" hidden>
-      <h2 class="step-title"><span class="step-num"></span> Load the seed</h2>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="seed.load">Load the seed</span></h2>
       <p class="step-hint" id="verify-seed-hint"></p>
 
       <div class="qr-stage">
         <div class="fold" id="verify-seed-fold">
           <div class="qr-card qr-card-paper">
-            <canvas id="verify-seed-canvas" aria-label="SeedQR code"></canvas>
+            <canvas id="verify-seed-canvas" aria-label="SeedQR code" data-i18n-aria-label="seed.code"></canvas>
           </div>
           <div class="fold-stage" aria-hidden="true">
             <div class="fold-half fold-upper"></div>
@@ -401,22 +409,22 @@
               </div>
             </div>
             <div class="fold-prompt">
-              <button type="button" class="btn btn-primary fold-open">Unfold the paper</button>
+              <button type="button" class="btn btn-primary fold-open"><span data-i18n="seed.unfold">Unfold the paper</span></button>
             </div>
           </div>
         </div>
       </div>
 
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div class="control">
-          <label>SeedQR type</label>
+          <label><span data-i18n="seed.type">SeedQR type</span></label>
           <div class="segmented" id="verify-seedqr-seg"></div>
         </div>
       </details>
 
       <details class="details">
-        <summary>Show the words in plain text</summary>
+        <summary><span data-i18n="seed.showWords">Show the words in plain text</span></summary>
         <div id="verify-seed-words"></div>
       </details>
     </section>
@@ -424,23 +432,23 @@
     <!-- Multisig only: the wallet policy is what says whether an address
          belongs to it, and no single seed can answer that. -->
     <section class="step" id="verify-step-descriptor" hidden>
-      <h2 class="step-title"><span class="step-num"></span> Load the wallet descriptor</h2>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="descriptor.load">Load the wallet descriptor</span></h2>
       <p class="step-hint" id="verify-descriptor-hint"></p>
       <div class="qr-stage">
         <div class="qr-card">
-          <canvas id="verify-descriptor-canvas" aria-label="Wallet descriptor QR code"></canvas>
+          <canvas id="verify-descriptor-canvas" aria-label="Wallet descriptor QR code" data-i18n-aria-label="descriptor.code"></canvas>
         </div>
         <div class="qr-meta"><span id="verify-descriptor-meta"></span></div>
       </div>
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div class="control">
-          <label>UR type</label>
+          <label><span data-i18n="descriptor.type">UR type</span></label>
           <div class="segmented" id="verify-descriptor-seg"></div>
         </div>
       </details>
       <details class="details">
-        <summary>Show the descriptor text</summary>
+        <summary><span data-i18n="descriptor.show">Show the descriptor text</span></summary>
         <div id="verify-descriptor-text"></div>
       </details>
     </section>
@@ -448,22 +456,22 @@
 
   <!-- ============ SIGN A MESSAGE ============ -->
   <section id="view-message" hidden>
-    <h1 class="view-title">Sign a message</h1>
-    <p class="view-intro">On the device: <em>Tools &rsaquo; Sign Message</em>.</p>
+    <h1 class="view-title"><span data-i18n="activity.message">Sign a message</span></h1>
+    <p class="view-intro"><span data-i18n="device.on">On the device:</span> <em>Tools &rsaquo; Sign Message</em>.</p>
 
     <div class="chooser" id="message-chooser"></div>
 
     <section class="step">
-      <h2 class="step-title"><span class="step-num"></span> Scan the message</h2>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="message.scan">Scan the message</span></h2>
       <div class="qr-stage">
         <div class="qr-card">
-          <canvas id="message-canvas" aria-label="Message signing QR code"></canvas>
+          <canvas id="message-canvas" aria-label="Message signing QR code" data-i18n-aria-label="message.code"></canvas>
         </div>
         <div class="qr-meta"><span id="message-meta"></span></div>
       </div>
 
       <details class="details">
-        <summary>What is being signed?</summary>
+        <summary><span data-i18n="message.detail">What is being signed?</span></summary>
         <div id="message-detail"></div>
       </details>
     </section>
@@ -471,13 +479,13 @@
     <!-- The message alone is not enough: signing it needs the key on board, and
          the device asks for a seed straight after the scan. -->
     <section class="step">
-      <h2 class="step-title"><span class="step-num"></span> Load the seed</h2>
+      <h2 class="step-title"><span class="step-num"></span> <span data-i18n="seed.load">Load the seed</span></h2>
       <p class="step-hint" id="message-seed-hint"></p>
 
       <div class="qr-stage">
         <div class="fold" id="message-seed-fold">
           <div class="qr-card qr-card-paper">
-            <canvas id="message-seed-canvas" aria-label="SeedQR code"></canvas>
+            <canvas id="message-seed-canvas" aria-label="SeedQR code" data-i18n-aria-label="seed.code"></canvas>
           </div>
           <div class="fold-stage" aria-hidden="true">
             <div class="fold-half fold-upper"></div>
@@ -491,22 +499,22 @@
               </div>
             </div>
             <div class="fold-prompt">
-              <button type="button" class="btn btn-primary fold-open">Unfold the paper</button>
+              <button type="button" class="btn btn-primary fold-open"><span data-i18n="seed.unfold">Unfold the paper</span></button>
             </div>
           </div>
         </div>
       </div>
 
       <details class="details">
-        <summary>QR options</summary>
+        <summary><span data-i18n="qr.options">QR options</span></summary>
         <div class="control">
-          <label>SeedQR type</label>
+          <label><span data-i18n="seed.type">SeedQR type</span></label>
           <div class="segmented" id="message-seedqr-seg"></div>
         </div>
       </details>
 
       <details class="details">
-        <summary>Show the words in plain text</summary>
+        <summary><span data-i18n="seed.showWords">Show the words in plain text</span></summary>
         <div id="message-seed-words"></div>
       </details>
     </section>
@@ -518,7 +526,7 @@
        GitHub Pages site built from a public, reproducible repo. -->
   <footer class="foot">
     <p id="foot-build" class="mono"></p>
-    <p>Open source:
+    <p><span data-i18n="site.source">Open source:</span>
       <a href="https://github.com/kdmukAI-bot/btc-datagen" target="_blank"
          rel="noopener">github.com/kdmukAI-bot/btc-datagen</a></p>
   </footer>
@@ -528,8 +536,8 @@
 <div id="picker" class="sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title" hidden>
   <div class="sheet-card">
     <div class="sheet-head">
-      <h2 id="picker-title">Pick a transaction</h2>
-      <button id="picker-close" class="btn btn-tiny">Close</button>
+      <h2 id="picker-title"><span data-i18n="picker.title">Pick a transaction</span></h2>
+      <button id="picker-close" class="btn btn-tiny"><span data-i18n="common.close">Close</span></button>
     </div>
     <div class="filters" id="filters"></div>
     <!-- One checkbox per hardening PR, built by renderPickerToggles() from the
@@ -542,13 +550,13 @@
 
 <!-- Fullscreen QR overlay -->
 <div id="fs" class="fs" hidden>
-  <canvas id="fs-canvas" aria-label="Fullscreen QR code"></canvas>
+  <canvas id="fs-canvas" aria-label="Fullscreen QR code" data-i18n-aria-label="qr.fullscreenCode"></canvas>
   <div class="fs-bar">
     <span id="fs-progress" class="mono"></span>
-    <button id="fs-close" class="btn btn-tiny">Close</button>
+    <button id="fs-close" class="btn btn-tiny"><span data-i18n="common.close">Close</span></button>
   </div>
 </div>
 
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

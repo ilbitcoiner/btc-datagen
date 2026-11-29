@@ -478,6 +478,26 @@ async function runItalianUiCheck(ctx) {
     await page.click('#home');
     await page.waitForSelector('#site-language', { state: 'visible' });
   }
+  // Representative advanced scenarios: dynamic amounts, descriptor notation and notes.
+  for (const [id, title, fragment] of [
+    ['test-995-legacy-fee-lie', 'Importo', 'satoshi'],
+    ['test-1087-receive-branch-slot', 'Chiave del cofirmatario', '/<0;1>/*'],
+    ['test-1088-change-no-xpubs', 'Resto senza xpub globali', 'Unverified Change'],
+  ]) {
+    await page.goto(`${BASE}?tx=${id}&do=sign&lang=it`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#test-banner', { state: 'visible' });
+    const heading = await page.textContent('#scenario-title');
+    const banner = await page.textContent('#test-banner');
+    if (!heading.includes(title) || !banner.includes(fragment)) fail(where, id + ': missing Italian advanced text');
+    if (/\{\w+\}/.test(banner) || banner.includes('Alcuni dettagli tecnici sono ancora in inglese')) {
+      fail(where, id + ': incomplete advanced translation');
+    }
+    if (id === 'test-1087-receive-branch-slot') {
+      if (!(await page.textContent('#descriptor-hint')).includes('Falsificato')) fail(where, id + ': descriptor note not translated');
+    }
+  }
+  console.log('  Italian advanced UI: amounts, descriptor notation and notes checked');
+  await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.selectOption('#site-language', 'en');
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   await page.goto(BASE, { waitUntil: 'networkidle' });

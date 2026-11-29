@@ -718,9 +718,14 @@ for (const [name, viewport, dpr] of VIEWPORTS) {
   // Classify from the page's own catalog rather than by reading the option
   // labels. Parsing "2-of-3 · Native SegWit multisig" for a policy is guessing
   // at presentation, and the first attempt at it silently matched nothing.
-  const walletOptions = await page.evaluate(() => {
+  const walletOptions = await page.evaluate(async () => {
     const offered = [...document.querySelectorAll('#verify-wallet option')].map((o) => o.value);
-    return state.index.wallets
+    // Read the same public catalog as the app, without depending on its
+    // module-scoped state or on translated option labels.
+    const response = await fetch('data/index.json');
+    if (!response.ok) throw new Error('Cannot load wallet catalog: ' + response.status);
+    const index = await response.json();
+    return index.wallets
       .filter((w) => offered.includes(w.name))
       .map((w) => ({ value: w.name, text: w.policy, sig: w.sig_type }));
   });

@@ -1015,7 +1015,18 @@ function inputCount(n) {
   return t(n === 1 ? 'scenario.inputsOne' : 'scenario.inputsMany', { n });
 }
 
+// Match by stable scenario metadata, never modify the underlying PSBT.
+function advancedCaseText(s, field) {
+  if (language !== 'it' || !s.test || !s.attack) return null;
+  const attack = s.pr === '1013' && s.attack === 'fake_change' && s.sig_type === 'multisig'
+    ? 'fake_change_multisig' : s.attack;
+  const key = `case.${s.pr}.${attack}.${field}`;
+  const translated = t(key);
+  return translated === key ? null : translated;
+}
 function scenarioTitle(s) {
+  const label = advancedCaseText(s, 'label');
+  if (label && s.tags && s.tags[1]) return s.title.replace(s.tags[1], label);
   return language === 'it' && !s.test && !s.fresh && s.output_shape
     ? `${t(`script.${s.script_type}`)}: ${t(`shape.${s.output_shape}`)}` : s.title;
 }
@@ -1217,8 +1228,9 @@ function renderTestBanner() {
   const tag = group ? groupLabel(group) : `PR #${s.pr}`;
   banner.innerHTML = `
     <strong>${t('test.title', { tag })}</strong>
-    ${language === 'it' ? `<p class="qr-note">${t('test.english')}</p>` : ''}
-    <p>${s.blurb}</p>
+    ${language === 'it' && (!advancedCaseText(s, 'blurb') || s.expected || s.summary_note || state.scenarioData.descriptor)
+      ? `<p class="qr-note">${t('test.partialEnglish')}</p>` : ''}
+    <p>${advancedCaseText(s, 'blurb') || s.blurb}</p>
     <p class="test-banner-do">${t('test.instruction', { seed: `<b>${seed}</b>`, outcome: outcomePhrase(s) })}</p>
     ${s.expected ? `<p class="test-banner-note">${s.expected}</p>` : ''}`;
   banner.hidden = false;

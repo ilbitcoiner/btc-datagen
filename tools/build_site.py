@@ -61,7 +61,7 @@ from common.ur2.ur_encoder import UREncoder
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE_SRC = os.path.join(ROOT, "site")
 DIST = os.path.join(SITE_SRC, "dist")
-STATIC_FILES = ["index.html", "app.js", "styles.css", "seedsigner-logo.svg",
+STATIC_FILES = ["index.html", "app.js", "i18n.js", "styles.css", "seedsigner-logo.svg",
                 # ES modules, loaded on demand by app.js: the WASM wrapper, the
                 # PSBT reader/verifier, the camera scanner, and the fresh-key
                 # check's link to embit.

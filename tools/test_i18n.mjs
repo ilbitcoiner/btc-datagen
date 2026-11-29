@@ -56,3 +56,44 @@ for (const pr of ['1013', '1032', '1044', '1040', '1046', '1047', '995', '1041',
   }
 }
 console.log('PASS: locale contract (' + Object.keys(en).length + ' keys).');
+
+// Optional coverage of the actual build: node tools/test_i18n.mjs --built
+// This uses only generated public demo metadata, not a device or real keys.
+if (process.argv.includes('--built')) {
+  const root = new URL('../site/dist/data/', import.meta.url);
+  const index = JSON.parse(await readFile(new URL('index.json', root), 'utf8'));
+  const values = index.scenario_i18n_values || {};
+  const errors = [];
+  let scenarios = 0;
+  let fields = 0;
+  const normalize = (value) => value.replace(/\s+/g, ' ').trim();
+  function check(key, original) {
+    fields++;
+    if (!Object.hasOwn(en, key) || !Object.hasOwn(italian, key)) {
+      errors.push(key + ': missing translation');
+      return;
+    }
+    for (const p of placeholders(en[key])) {
+      if (!Object.hasOwn(values, p)) errors.push(key + ': missing amount ' + p);
+    }
+    const english = en[key].replace(/\{(\w+)\}/g, (m, p) => values[p] ?? m);
+    if (/\{\w+\}/.test(it.t(key, values))) errors.push(key + ': unresolved placeholder');
+    if (normalize(english) !== normalize(original)) errors.push(key + ': English source differs from generated data');
+  }
+  for (const sc of index.scenarios.filter(s => s.test)) {
+    scenarios++;
+    const attack = sc.pr === '1013' && sc.attack === 'fake_change' && sc.sig_type === 'multisig'
+      ? 'fake_change_multisig' : sc.attack;
+    const key = 'case.' + sc.pr + '.' + attack + '.';
+    check(key + 'label', sc.tags[1]);
+    check(key + 'blurb', sc.blurb);
+    if (sc.expected) check(key + 'expected', sc.expected);
+    if (sc.summary_note) check(key + 'summary_note', sc.summary_note);
+    const data = JSON.parse(await readFile(new URL('scenario/' + sc.id + '.json', root), 'utf8'));
+    if (data.descriptor?.note) check(key + 'descriptor_note', data.descriptor.note);
+  }
+  for (const m of index.messages) check('message.' + m.name.replace(/_testnet$/, ''), m.label);
+  assert.ok(scenarios > 0, 'Build must include mainnet advanced scenarios');
+  assert.equal(errors.length, 0, errors.join('\n'));
+  console.log('PASS: built locale coverage (' + scenarios + ' advanced scenarios, ' + fields + ' fields).');
+}

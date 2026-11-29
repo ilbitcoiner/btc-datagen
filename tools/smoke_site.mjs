@@ -336,10 +336,22 @@ async function runFreshKeyCheck(ctx) {
   const where = 'fresh';
   const page = await ctx.newPage();
   page.on('pageerror', (e) => fail(where, `pageerror: ${e.message}`));
+  // The block height comes from mempool.space. Answer for it here, so the test needs
+  // no network and can tell the live height from the page's own estimate.
+  const LIVE_TIP = 978123;
+  let tipRequests = 0;
+  await page.route('https://mempool.space/**', (route) => {
+    tipRequests++;
+    route.fulfill({ status: 200, contentType: 'text/plain',
+      headers: { 'access-control-allow-origin': '*' }, body: String(LIVE_TIP) });
+  });
   await page.goto(`${BASE}?do=check`, { waitUntil: 'networkidle' });
 
-  for (const [type, label] of [['P2WPKH', 'Native SegWit'], ['P2TR', 'Taproot']]) {
-    if (type !== 'P2WPKH') {
+  for (const [sig, type, label] of [['Single sig', 'P2WPKH', 'Native SegWit'],
+    ['Single sig', 'P2TR', 'Taproot'], ['Multisig', 'P2WSH', 'Native SegWit']]) {
+    if (sig === 'Multisig') {
+      await page.click(`#fresh-sig-seg button:has-text("${sig}")`);
+    } else if (type !== 'P2WPKH') {
       await page.click(`#fresh-seg button:has-text("${label}")`);
     }
     const ready = await page.waitForFunction((want) => {
@@ -359,6 +371,22 @@ async function runFreshKeyCheck(ctx) {
       .catch(() => fail(where, `${label}: transaction or seed QR never rendered`));
 
     const session = await page.evaluate(() => window.__freshSession());
+    if (session.tip_height !== LIVE_TIP) {
+      fail(where, `${label}: block height ${session.tip_height}, not mempool.space's ${LIVE_TIP}`);
+    }
+    // Multisig: the test wallet's descriptor is offered wherever the device asks for
+    // it, at a change screen, so only when there is change.
+    if (session.sig_type === 'multisig') {
+      const shown = await page.isVisible('#step-descriptor');
+      if (shown !== session.needs_descriptor) {
+        fail(where, `multisig: descriptor step shown=${shown}, needed=${session.needs_descriptor}`);
+      }
+      if (session.needs_descriptor) {
+        await checkCanvas(page, where, 'descriptor-canvas', 'test wallet descriptor');
+        const title = (await page.textContent('#descriptor-title')).trim();
+        if (title !== 'Load the test wallet descriptor') fail(where, `step 3 reads "${title}"`);
+      }
+    }
     let signed;
     try {
       signed = signLikeADevice(session.mnemonic, session.psbt_base64, session.network);
@@ -386,6 +414,23 @@ async function runFreshKeyCheck(ctx) {
     if (SHOT_DIR) {
       await page.screenshot({ path: `${SHOT_DIR}/fresh-${type}.png`, fullPage: true });
     }
+  }
+
+  // Turning mempool.space off makes a new key with the page's own estimate, and no
+  // request goes out for it.
+  {
+    const before = await page.evaluate(() => window.__freshSession().id);
+    const requests = tipRequests;
+    await page.click('.fresh-options summary');
+    await page.uncheck('#fresh-mempool');
+    await page.waitForFunction((b) => window.__freshSession().id !== b, before,
+      { timeout: 30000 }).catch(() => fail(where, 'turning mempool.space off made no new key'));
+    const session = await page.evaluate(() => window.__freshSession());
+    if (tipRequests !== requests) fail(where, 'mempool.space was asked with the option off');
+    if (session.tip_height === LIVE_TIP) fail(where, 'the estimate used the live height');
+    await page.check('#fresh-mempool');
+    await page.waitForFunction(() => window.__freshSession().tip_height === 978123,
+      null, { timeout: 30000 }).catch(() => fail(where, 'turning mempool.space back on'));
   }
 
   // A tampered device: a new key, input 1 re-signed with another nonce. The alarm

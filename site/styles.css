@@ -192,7 +192,9 @@ main { max-width: 40rem; margin: 0 auto; padding: var(--pad); }
   margin-bottom: 18px;
 }
 .activity-check small { font-size: .85rem; font-weight: 400; opacity: .85; }
-.fresh-controls { margin: -4px 0 12px; }
+.fresh-controls { display: grid; gap: 8px; margin: -4px 0 12px; }
+.fresh-options { margin: 0; }
+.fresh-options .step-hint { margin: 8px 0 0; }
 /* Body copy meant to be read, so full text color rather than muted, set apart from
    step 1 by the same hard divider the steps use between themselves. */
 .check-intro {

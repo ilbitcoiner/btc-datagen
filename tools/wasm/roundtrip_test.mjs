@@ -319,6 +319,7 @@ async function main() {
   for (const c of fixture.fresh || []) {
     const before = problems.length;
     const session = await newSession({ scriptType: c.script_type, network: c.network,
+                                       tipHeight: c.tip_height,
                                        rand: hexToBytes(c.rand_hex) });
     if (canonical(session) !== canonical(c.session)) {
       problems.push(`${c.label}: the WASM build's session differs from CPython's`);
@@ -349,6 +350,15 @@ async function main() {
     if (standard.v !== (twelve ? 2 : 3) || compact.v !== (twelve ? 1 : 2)) {
       problems.push(`${c.label}: SeedQR versions ${standard.v}/${compact.v}, `
         + `expected ${twelve ? '2/1' : '3/2'}`);
+    }
+    // A multisig wallet's descriptor, drawn the way the page draws it (an upper-cased
+    // UR), must decode back to that UR
+    if (session.descriptor) {
+      const upper = session.descriptor.ur.toUpperCase();
+      const back = decodeRaw(mod, qrEncode(upper));
+      if (!back || Buffer.from(back).toString() !== upper) {
+        problems.push(`${c.label}: the descriptor QR does not decode back to its UR`);
+      }
     }
     freshChecked++;
     console.log(`  ${c.label.padEnd(52)} ${problems.length === before ? 'OK' : 'FAIL'}`);

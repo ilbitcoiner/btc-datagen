@@ -23,11 +23,13 @@ that cannot reject those is decoration.
 
 **Fresh-key sessions.** The fresh-key mode builds its key, PSBT, and verification
 data in the browser, by running tools/wasm/mpy/freshkey.py inside the MicroPython
-module. These are the same sessions made by the same file under CPython, after
-asserting that each one's verification data and summary equal what
-tools/build_site.py computes for that PSBT. The test requires the WASM build to
-reproduce them exactly, and the device side of each (an honest signature, and one
-re-nonced) to verify as it should.
+module. These are the same sessions made by the same file under CPython, one per
+script type (single sig and multisig) and network, after asserting that each one's
+verification data and summary equal what tools/build_site.py computes for that PSBT,
+and that a multisig session's descriptor is the CBOR and UR urtypes builds and
+derives the inputs. The test requires the WASM build to reproduce them exactly, and
+the device side of each (an honest signature, and one re-nonced) to verify as it
+should.
 
 Run:  python -m tools.wasm.reference            (writes to the default path)
       python -m tools.wasm.reference --out X.json
@@ -300,6 +302,49 @@ def pick_scenarios(index: dict) -> list:
 
 
 FRESH_NETWORKS = ["main", "test"]
+# Any height will do; the test only needs the same one on both sides.
+FRESH_TIP_HEIGHT = 978085
+# crypto-output script expression tags per multisig script type (407 is sortedmulti)
+FRESH_DESCRIPTOR_TAGS = {"P2WSH": [401, 407], "P2SH-P2WSH": [400, 401, 407],
+                         "P2SH": [400, 407]}
+
+
+def fresh_descriptor_problems(session: dict, psbt: PSBT) -> list:
+    """A multisig session's descriptor, held to urtypes and embit: the same CBOR and
+    UR that urtypes builds from the psbt's global xpubs (the keystores, in order),
+    and text that derives every input's script."""
+    from embit.descriptor import Descriptor
+    from urtypes.crypto import (CoinInfo, HDKey, Keypath, MultiKey, Output,
+                                SCRIPT_EXPRESSION_TAG_MAP)
+    from common.keys import _path_components
+
+    problems = []
+    hdkeys = []
+    for xpub, der in psbt.xpubs.items():
+        path = "m/" + "/".join(f"{c - 0x80000000}h" if c >= 0x80000000 else str(c)
+                               for c in der.derivation)
+        components = _path_components(path)
+        props = {"key": xpub.key.serialize(), "chain_code": xpub.chain_code,
+                 "origin": Keypath(components, der.fingerprint, len(components)),
+                 "parent_fingerprint": xpub.fingerprint}
+        if session["network"] != "main":
+            props["use_info"] = CoinInfo(type=None, network=1)
+        hdkeys.append(HDKey(props))
+    tags = FRESH_DESCRIPTOR_TAGS[session["script_type"]]
+    output = Output([SCRIPT_EXPRESSION_TAG_MAP[t] for t in tags],
+                    MultiKey(session["threshold"], ec_keys=[], hd_keys=hdkeys))
+    if output.to_cbor().hex() != session["descriptor"]["cbor_hex"]:
+        problems.append("descriptor CBOR differs from urtypes'")
+    encoder = UREncoder(UR("crypto-output", output.to_cbor()), 2000, 0, 10)
+    if encoder.next_part() != session["descriptor"]["ur"]:
+        problems.append("descriptor UR differs from common/ur2's")
+    descriptor = Descriptor.from_string(session["descriptor"]["text"])
+    for i, inp in enumerate(psbt.inputs):
+        der = next(iter(inp.bip32_derivations.values())).derivation
+        derived = descriptor.derive(der[-1], branch_index=der[-2]).script_pubkey()
+        if derived != inp.utxo.script_pubkey:
+            problems.append(f"descriptor text does not derive input {i}")
+    return problems
 
 
 def build_fresh_cases() -> list:
@@ -307,11 +352,11 @@ def build_fresh_cases() -> list:
     import freshkey
 
     cases = []
-    for script_type in ["P2WPKH", "P2TR", "P2SH-P2WPKH", "P2PKH"]:
+    for script_type in freshkey.SINGLE_SIG + freshkey.MULTISIG:
         for network in FRESH_NETWORKS:
             label = f"fresh {script_type} {network}"
             rand_hex = hashlib.sha512(label.encode()).hexdigest()
-            session = freshkey.session(rand_hex, script_type, network)
+            session = freshkey.session(rand_hex, script_type, network, FRESH_TIP_HEIGHT)
 
             # The browser's verification data and summary must be exactly what the
             # build computes for the same PSBT, so the scan step means the same thing
@@ -322,6 +367,9 @@ def build_fresh_cases() -> list:
                                      mnemonic=session["mnemonic"], network=network)
             assert session["verify"] == verification_data(psbt, [signer], 1), label
             assert session["summary"] == summarize(psbt, network), label
+            if session["descriptor"]:
+                problems = fresh_descriptor_problems(session, psbt)
+                assert not problems, f"{label}: {problems}"
 
             # The device's side: signed the way a SeedSigner signs, and once more
             # over the same digest with a different nonce.
@@ -330,6 +378,7 @@ def build_fresh_cases() -> list:
                                session["verify"]["inputs"][0]["sighash"])
             cases.append({"label": label, "rand_hex": rand_hex,
                           "script_type": script_type, "network": network,
+                          "tip_height": FRESH_TIP_HEIGHT,
                           "session": session, "signed_psbt_base64": signed,
                           "renonced_psbt_base64": renonced})
     return cases

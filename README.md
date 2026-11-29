@@ -237,11 +237,35 @@ threshold met.
 
 The demo seeds and transactions are published and fixed, so firmware written to
 evade the nonce check could recognize them and sign honestly only for them. *Check
-my SeedSigner* removes that: the page makes a new throwaway key on the spot
-(Native SegWit, Taproot, Nested SegWit, or Legacy) and a transaction spending
-made-up coins to it, with random amounts, outpoints, recipient, and fee. Then it
-runs the same three steps and the same scan check as any demo transaction. The key
-lives only in the page's memory; nothing is saved.
+my SeedSigner* makes a new throwaway key on the spot and a transaction spending
+made-up coins to it, then runs the same steps and the same scan check as any demo
+transaction. The key lives only in the page's memory; nothing is saved.
+
+Recognizing the key is not the only way to dodge the check: firmware only needs one
+feature where test transactions differ from real ones, and it can then sign honestly
+on the test side alone. So the test transaction carries every field Sparrow sends a
+SeedSigner, in Sparrow's byte order (see
+[docs/knowledge/sparrow-psbt-format.md](docs/knowledge/sparrow-psbt-format.md)), and
+the parts a wallet's history decides vary at random over realistic ranges: one to six
+coins at low addresses on both the receive and change branches, worth anywhere from
+0.0001 to 10 BTC each and only as many as the payment needs; one to three recipients
+of varied address types, sometimes a round amount, sometimes no change at all; a fee
+from a realistic fee rate and the transaction's size; a 12- or 24-word key, shown
+first as either SeedQR format. The locktime is the current block height, as Sparrow
+sets it, fetched from mempool.space unless the visitor turns that off under *More
+options*, in which case the page estimates it.
+
+The first choice is single sig (Native SegWit, Taproot, Nested SegWit, or Legacy) or
+multisig (Native SegWit, Nested SegWit, or Legacy; SeedSigner has no taproot
+multisig). A multisig test is a 2-of-3 or 3-of-5 wallet whose other cosigners are
+made-up keys, with the test key at a random place among them. The device loads only
+the test key, and the check is complete once that key has signed. Where the device
+asks to verify the change, the page offers the test wallet's descriptor as Sparrow
+shows it, a single-frame `ur:crypto-output`.
+
+A pass is a spot check, not proof. Firmware that cheats only now and then, or that
+remembers which keys it has seen, can be made harder to slip past but not ruled out,
+and the page says so and asks people to run the test again from time to time.
 
 Unlike the demo, this mode is meant for people on their own, many of them new to
 SeedSigner, so it adds the words the demo leaves out: a short introduction on why
@@ -264,9 +288,11 @@ about 390 KB gzipped and loads only when this mode opens. See
 for the build and its traps.
 
 The round-trip test holds the browser's sessions to CPython's: the same
-`tools/wasm/mpy/freshkey.py`, given the same random bytes, must produce the same
-key, PSBT, verification data, and reference signatures under both, and that
-verification data must equal what `tools/build_site.py` computes for the PSBT.
+`tools/wasm/mpy/freshkey.py`, given the same random bytes and block height, must
+produce the same key, PSBT, verification data, and reference signatures under both,
+for every script type, and that verification data must equal what
+`tools/build_site.py` computes for the PSBT. A multisig session's descriptor must be
+the CBOR urtypes builds from the PSBT's global xpubs and must derive every input.
 
 ### The handmade SeedQR
 

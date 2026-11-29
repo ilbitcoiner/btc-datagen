@@ -363,9 +363,13 @@ const state = {
   // enabled in the picker. Each hardening PR (#1013, #1032, ...) has its own
   // toggle so the sets stay isolated. Holds the set of enabled PR ids.
   showPR: new Set(),
-  // The fresh-key check (mode `check`): the current session and the seed sheet
-  // built from it, and the demo transaction to put back on the way out.
-  fresh: { scriptType: 'P2WPKH', session: null, entry: null, seed: null, demo: null },
+  // The fresh-key check (mode `check`): single sig or multisig, the script type (and
+  // the last one picked for each), the current session and the seed sheet built from
+  // it, and the demo transaction and SeedQR format to put back on the way out.
+  fresh: { sigType: 'single-sig', scriptType: 'P2WPKH',
+           lastType: { 'single-sig': 'P2WPKH', multisig: 'P2WSH' },
+           session: null, entry: null, seed: null, data: null, demo: null,
+           demoSeedVariant: null },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1424,6 +1428,14 @@ const numWord = (n) => NUM_WORDS[n] || String(n);
 
 /* "This transaction has three inputs, each of which requires its own signature." */
 function inputsSentence(n) {
+  // A multisig input needs more than one signature, but the test checks only the
+  // signatures your SeedSigner makes with the test key, one per input.
+  if (state.scenario && state.scenario.sig_type === 'multisig') {
+    return n === 1
+      ? 'This transaction has one input. Your SeedSigner signs it with the test key.'
+      : `This transaction has ${numWord(n)} inputs. Your SeedSigner signs each input `
+        + 'with the test key.';
+  }
   return n === 1
     ? 'This transaction has one input, which requires one signature.'
     : `This transaction has ${numWord(n)} inputs, each of which requires its own `
@@ -2017,12 +2029,73 @@ async function applyScenario(scenario, data) {
    recognize. embit itself builds the session (site/freshkey.js), and the scan
    step checks the device's signatures exactly as it does for a demo seed. */
 
-const FRESH_TYPES = [
-  { value: 'P2WPKH', label: 'Native SegWit' },
-  { value: 'P2TR', label: 'Taproot' },
-  { value: 'P2SH-P2WPKH', label: 'Nested' },
-  { value: 'P2PKH', label: 'Legacy' },
+const FRESH_SIG_TYPES = [
+  { value: 'single-sig', label: 'Single sig' },
+  { value: 'multisig', label: 'Multisig' },
 ];
+
+// SeedSigner has no taproot multisig, so multisig offers three script types.
+const FRESH_TYPES = {
+  'single-sig': [
+    { value: 'P2WPKH', label: 'Native SegWit' },
+    { value: 'P2TR', label: 'Taproot' },
+    { value: 'P2SH-P2WPKH', label: 'Nested' },
+    { value: 'P2PKH', label: 'Legacy' },
+  ],
+  multisig: [
+    { value: 'P2WSH', label: 'Native SegWit' },
+    { value: 'P2SH-P2WSH', label: 'Nested' },
+    { value: 'P2SH', label: 'Legacy' },
+  ],
+};
+
+/* The current block height, which the test transaction's locktime follows: Sparrow
+   sets every transaction's locktime to the tip. From mempool.space unless the visitor
+   turned that off, otherwise estimated from a known block at ten minutes per block. A
+   SeedSigner has no clock, so it cannot tell a close estimate from the real height. */
+const CHAIN_ANCHOR = { height: 978085, time: 1795964822 };   // mempool.space, 2026-11-29
+const TIP_URL = 'https://mempool.space/api/blocks/tip/height';
+const MEMPOOL_PREF = 'testqrs.mempool';
+let tipCache = null;
+
+function estimatedTip() {
+  const elapsed = Math.max(0, Date.now() / 1000 - CHAIN_ANCHOR.time);
+  return CHAIN_ANCHOR.height + Math.floor(elapsed / 600);
+}
+
+/* On unless turned off, and the choice is remembered, so someone who turns it off
+   does not send the request again on their next visit. */
+function useMempool() {
+  try { return localStorage.getItem(MEMPOOL_PREF) !== 'off'; } catch (e) { return true; }
+}
+
+function setUseMempool(on) {
+  try {
+    if (on) localStorage.removeItem(MEMPOOL_PREF); else localStorage.setItem(MEMPOOL_PREF, 'off');
+  } catch (e) { /* storage blocked: the choice lasts until the page closes */ }
+  tipCache = null;
+}
+
+async function chainTip() {
+  const estimate = estimatedTip();
+  if (!useMempool()) return estimate;
+  if (tipCache && Date.now() - tipCache.at < 10 * 60 * 1000) return tipCache.height;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch(TIP_URL, { signal: ctrl.signal, cache: 'no-store',
+      credentials: 'omit', referrerPolicy: 'no-referrer' });
+    clearTimeout(timer);
+    const text = (await res.text()).trim();
+    const height = /^\d{1,8}$/.test(text) ? Number(text) : NaN;
+    // Only a sensible answer: past the known block and not far past the estimate
+    if (res.ok && height >= CHAIN_ANCHOR.height && height <= estimate + 5000) {
+      tipCache = { height, at: Date.now() };
+      return height;
+    }
+  } catch (e) { /* offline, blocked, or refused: estimate instead */ }
+  return estimate;
+}
 
 let freshkeyPromise = null;
 function loadFreshkey() {
@@ -2043,23 +2116,51 @@ function freshEntry(ssqr, s) {
   for (const d of state.index.formats.ur.densities) {
     ur[d] = ssqr.urRuntimeSpec(raw, rt.max_fragment[d], rt.min_fragment, rt.layout_ceiling_seq);
   }
+  const multisig = s.sig_type === 'multisig';
   return {
     id: s.id,
     fresh: true,
-    title: `Random test key · ${s.script_label}`,
-    blurb: 'The key, the amounts, and the coins being spent were all made up just '
-      + 'now, so your device cannot have seen any of them before.',
+    title: `Random test key · ${s.script_label}`
+      + (multisig ? ` · ${s.threshold}-of-${s.cosigners} multisig` : ''),
+    blurb: multisig
+      ? 'The test key, the other cosigners\' keys, the amounts, and the coins being '
+        + 'spent were all made up just now.'
+      : 'The test key, the amounts, and the coins being spent were all made up just now.',
     script_type: s.script_type,
     script_label: s.script_label,
+    sig_type: s.sig_type,
     network: s.network,
     num_inputs: s.summary.num_inputs,
     signing_seeds: [s.seed_name],
+    // The check is complete once the test key has signed: the other cosigners are
+    // made up and never sign.
     threshold: 1,
-    needs_descriptor: false,
+    needs_descriptor: s.needs_descriptor,
     summary: s.summary,
     summary_note: null,
     qr: { ur },
     test: false,
+  };
+}
+
+/* A session as the scenario data the signing flow reads: the session itself, with
+   a multisig wallet's descriptor in the shape the descriptor step shows. */
+function freshData(ssqr, s) {
+  if (!s.descriptor) return { ...s, descriptor: null };
+  const single = (f) => ({ count: 1, max_modules: f.m, max_version: f.v, frames: [f] });
+  const ur = s.descriptor.ur;
+  return {
+    ...s,
+    descriptor: {
+      note: 'This describes the test wallet: the test key and the other cosigners\' '
+        + 'keys. When your SeedSigner asks you to verify the change, scan this QR. Your '
+        + 'SeedSigner then checks that the change goes back to the test wallet.',
+      meta: `${s.threshold}-of-${s.cosigners} ${s.script_label} multisig`,
+      text: s.descriptor.text,
+      // Upper case, as Sparrow shows a UR, for the denser alphanumeric QR mode
+      formats: { 'crypto-output': { label: 'crypto-output', payload: ur,
+        qr: single(ssqr.qrEncode(ur.toUpperCase())) } },
+    },
   };
 }
 
@@ -2085,13 +2186,18 @@ async function newFreshKey() {
   $('scenario-title').textContent = 'Making a random test key…';
   $('fresh-new').disabled = true;
   try {
-    const [fk, ssqr] = await Promise.all([loadFreshkey(), loadSsqr()]);
-    const session = await fk.newSession({ scriptType: state.fresh.scriptType, network: 'main' });
+    const [fk, ssqr, tipHeight] = await Promise.all([loadFreshkey(), loadSsqr(), chainTip()]);
+    const session = await fk.newSession({ scriptType: state.fresh.scriptType, network: 'main',
+                                          tipHeight });
     if (token !== freshToken || state.mode !== 'check') return;   // superseded
     state.fresh.session = session;
     state.fresh.entry = freshEntry(ssqr, session);
     state.fresh.seed = freshSeed(ssqr, session);
-    await applyScenario(state.fresh.entry, session);
+    state.fresh.data = freshData(ssqr, session);
+    // Which SeedQR format the page shows first is random too
+    state.seedVariant = session.seedqr;
+    renderFreshTxHint();
+    await applyScenario(state.fresh.entry, state.fresh.data);
   } catch (err) {
     console.error(err);
     if (token === freshToken) $('scenario-title').textContent = `Could not make a key: ${err.message}`;
@@ -2110,40 +2216,72 @@ function setCheckChrome(on) {
   // Here the page, not a wallet, made the transaction up, and the steps say "test"
   // so nobody takes either for the real thing.
   $('tx-title').textContent = on ? 'Scan the test transaction' : 'Scan the transaction';
-  $('tx-hint').textContent = on
-    ? 'This is a new, random, fake transaction. Only the test key in step 2 can sign '
-      + 'it. There is no real bitcoin in this transaction. The test key does not '
-      + 'secure any bitcoin either. Scan it with your SeedSigner.'
-    : TX_HINT;
+  if (on) renderFreshTxHint(); else $('tx-hint').textContent = TX_HINT;
   $('seed-title').textContent = on ? 'Load the test key' : 'Load the seed';
+  $('descriptor-title').textContent = on ? 'Load the test wallet descriptor'
+    : 'Load the wallet descriptor';
 }
 
-/* The script-type choice. Switching makes a new key for the new type. */
+/* Step 1's hint in the check. A test that spends everything leaves no change, and
+   the SeedSigner warns about that, so the hint says the warning is expected. */
+function renderFreshTxHint() {
+  const s = state.fresh.session;
+  $('tx-hint').textContent = 'This is a new, random, fake transaction. Your SeedSigner '
+    + 'signs it with the test key from step 2. There is no real bitcoin in this '
+    + 'transaction. The test key does not secure any bitcoin either. Scan the test '
+    + 'transaction with your SeedSigner.'
+    + (s && s.full_spend
+      ? ' This test transaction spends everything and has no change, so your '
+        + 'SeedSigner will warn "Full Spend!". That warning is expected: continue past it.'
+      : '');
+}
+
+/* Single sig or multisig, then the script type. Switching either makes a new key;
+   each kind of wallet remembers the script type last picked for it. */
 function renderFreshSeg() {
-  buildSegmented($('fresh-seg'), FRESH_TYPES, state.fresh.scriptType, (v) => {
-    if (v === state.fresh.scriptType) return;
-    state.fresh.scriptType = v;
+  buildSegmented($('fresh-sig-seg'), FRESH_SIG_TYPES, state.fresh.sigType, (v) => {
+    if (v === state.fresh.sigType) return;
+    state.fresh.sigType = v;
+    state.fresh.scriptType = state.fresh.lastType[v];
     renderFreshSeg();
     resetScanUi();
     newFreshKey();
   });
+  buildSegmented($('fresh-seg'), FRESH_TYPES[state.fresh.sigType], state.fresh.scriptType,
+    (v) => {
+      if (v === state.fresh.scriptType) return;
+      state.fresh.scriptType = v;
+      state.fresh.lastType[state.fresh.sigType] = v;
+      renderFreshSeg();
+      resetScanUi();
+      newFreshKey();
+    });
+  const mempool = $('fresh-mempool');
+  mempool.checked = useMempool();
+  mempool.onchange = () => {
+    setUseMempool(mempool.checked);
+    resetScanUi();
+    newFreshKey();
+  };
 }
 
 async function enterCheck() {
   if (state.scenario && !state.scenario.fresh) {
     state.fresh.demo = { entry: state.scenario, data: state.scenarioData };
+    state.fresh.demoSeedVariant = state.seedVariant;
   }
   setCheckChrome(true);
   renderFreshSeg();
   // Coming back to the check (Back, or the menu) shows the same key again; only
-  // "New key" or another script type replaces it.
-  if (state.fresh.session) await applyScenario(state.fresh.entry, state.fresh.session);
+  // "New key" or another wallet type replaces it.
+  if (state.fresh.session) await applyScenario(state.fresh.entry, state.fresh.data);
   else await newFreshKey();
 }
 
 async function leaveCheck() {
   setCheckChrome(false);
   freshToken++;                 // drop a key still being made
+  if (state.fresh.demoSeedVariant) state.seedVariant = state.fresh.demoSeedVariant;
   const demo = state.fresh.demo;
   if (demo) await applyScenario(demo.entry, demo.data);
 }

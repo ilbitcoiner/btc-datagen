@@ -89,14 +89,21 @@
         SeedSigner's actual signature.</p>
       <p>If the actual signature does not match the expected signature, that is
         evidence your SeedSigner may have been tampered with.</p>
-      <p>The test creates a new random test key for you each time, so a tampered
-        device can't recognize it as a test.</p>
+      <p>Each time, the test makes a new random test key and a new test transaction.
+        The test transaction is built to look like a real one from Sparrow Wallet, so
+        a tampered SeedSigner has a hard time telling this test apart from real use.</p>
+      <p>Passing the test is good news, but it is not proof. A tampered SeedSigner
+        could sign honestly most of the time and cheat only now and then. Run the test
+        again from time to time, and again after every software update.</p>
       <h3>Is it safe to run?</h3>
       <p>Yes. For this test, the only key to load into your SeedSigner is the test
         key. Your real seed is not part of this test. The test key is used once
         and thrown away. It has never secured any bitcoin. The test transaction is
         fake too. So even a tampered SeedSigner has nothing of value to expose.</p>
-      <p>Nothing from the test leaves your browser.</p>
+      <p>Nothing from the test leaves your browser. The page does ask a public Bitcoin
+        website, mempool.space, for the current block height, because real
+        transactions from Sparrow Wallet include it. You can turn that off under
+        "More options" below.</p>
     </section>
 
     <!-- STEP 1, the transaction -->
@@ -118,9 +125,21 @@
         <button id="fresh-new" class="btn btn-ghost" hidden>New key</button>
       </div>
 
-      <!-- The check only: which kind of wallet the random test key is. -->
+      <!-- The check only: which kind of wallet the random test key is. Single sig or
+           multisig first, then the script type; finer settings under More options. -->
       <div class="fresh-controls" id="fresh-controls" hidden>
+        <div class="segmented" id="fresh-sig-seg"></div>
         <div class="segmented" id="fresh-seg"></div>
+        <details class="details fresh-options">
+          <summary>More options</summary>
+          <label class="picker-toggle">
+            <input type="checkbox" id="fresh-mempool">
+            <span>Get the current block height from mempool.space</span>
+          </label>
+          <p class="step-hint">Sparrow Wallet puts the current block height into every
+            transaction it makes, so the test transaction does too. With this off, the
+            page estimates the block height instead, and nothing leaves your browser.</p>
+        </details>
       </div>
 
       <!-- Shown only for a PR test scenario: what to load and what the device
@@ -235,7 +254,7 @@
          verification: it's what lets the device recognise its own change
          outputs while reviewing the transaction. -->
     <section class="step" id="step-descriptor" hidden>
-      <h2 class="step-title"><span class="step-num">3</span> Load the wallet descriptor</h2>
+      <h2 class="step-title"><span class="step-num">3</span> <span id="descriptor-title">Load the wallet descriptor</span></h2>
       <p class="step-hint" id="descriptor-hint"></p>
 
       <div class="qr-stage">

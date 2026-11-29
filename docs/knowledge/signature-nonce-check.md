@@ -80,11 +80,28 @@ fixed, so firmware written to evade exactly this check could recognize them and 
 honestly only for them. That is a limit of any black-box test with known inputs.
 
 The random-key check (*Check my SeedSigner*) is the stronger test: a key made in the
-browser on the spot, spending made-up coins with random amounts, outpoints,
-recipient, and fee, so there is no published seed or transaction to recognize. It
-still cannot prove the device behaves the same with a key that holds real funds, but
-firmware would then have to cheat on keys it has never seen, which is the case the
-attack depends on.
+browser on the spot, spending made-up coins, so there is no published seed or
+transaction to recognize. A random key alone is not enough, though. Firmware does not
+need to recognize the key: it needs one feature, anywhere in what it is handed, where
+test transactions differ from real ones, and it can sign honestly on the test side
+only. Any feature the test holds fixed or draws from an unrealistic range is such a
+feature: a narrow range of amounts (cheat only above a threshold), always the same
+input count, a locktime of 0 where Sparrow writes the block height, a missing field
+Sparrow always writes, a seed format the test never uses (24 words, a passphrase).
+
+**Rule:** the test transaction must match what a real coordinator sends field for
+field and byte for byte (`sparrow-psbt-format.md`), and every part a wallet's history
+decides must vary over a realistic range. Re-check the format whenever Sparrow changes
+how it builds PSBTs.
+
+Two kinds of evasion remain that no test transaction can rule out. Firmware can cheat
+only on a small share of signatures, which a few tests are unlikely to catch, and
+firmware with storage (the ESP32 port has flash) can remember which keys it has seen
+and sign honestly the first time it meets any key, which every throwaway key is. A
+match is therefore a spot check of this transaction, not proof about the next one.
+Anti-exfil signing protocols, where the coordinator contributes randomness the device
+cannot control, protect every signature instead, but need support in the coordinator
+and an extra round trip.
 
 ## What a mismatch means
 
@@ -106,5 +123,6 @@ what proves the build's references and the browser's comparison agree.
 
 For the random-key check, the round-trip test also signs each in-browser session the
 way a device does (embit under CPython), and once more with a different nonce, and
-requires the same verdicts against the session's own references. The smoke test does
-it through the camera in a real browser for a native segwit and a taproot key.
+requires the same verdicts against the session's own references, for every single-sig
+and multisig script type. The smoke test does it through the camera in a real browser
+for a native segwit key, a taproot key, and a native segwit multisig.

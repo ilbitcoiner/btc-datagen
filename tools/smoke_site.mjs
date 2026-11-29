@@ -291,6 +291,8 @@ async function runScanChecks(browser) {
 
   await runMultisigScanCheck(browser, ctx, fixtures.signing || []);
   await runFreshKeyCheck(ctx);
+  await runItalianUiCheck(ctx);
+  await runFreshKeyCheck(ctx, 'it');
   await ctx.close();
 }
 
@@ -332,28 +334,34 @@ function signLikeATamperedDevice(mnemonic, b64, network, sighash) {
  * scan must come back valid AND byte-identical to the page's own reference. Then
  * the same for taproot, picked in the page, whose no-aux nonce is the convention
  * most likely to drift. */
-async function runFreshKeyCheck(ctx) {
-  const where = 'fresh';
+async function runFreshKeyCheck(ctx, locale = 'en') {
+  const italian = locale === 'it';
+  const where = italian ? 'fresh-it' : 'fresh';
+  const keyTitle = italian ? 'Chiave di prova casuale' : 'Random test key';
+  const txTitle = italian ? 'Scansiona la transazione di prova' : 'Scan the test transaction';
+  const demoTitle = italian ? 'Scansiona la transazione' : 'Scan the transaction';
+  const exact = italian ? /firmata e verificata.*corrispondenza esatta/i : /signed and verified.*exact match/i;
+  const mismatch = italian ? /firma non corrispondente/i : /signature mismatch/i;
   const page = await ctx.newPage();
   page.on('pageerror', (e) => fail(where, `pageerror: ${e.message}`));
-  await page.goto(`${BASE}?do=check`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE}?do=check${italian ? '&lang=it' : ''}`, { waitUntil: 'networkidle' });
 
   for (const [type, label] of [['P2WPKH', 'Native SegWit'], ['P2TR', 'Taproot']]) {
     if (type !== 'P2WPKH') {
       await page.click(`#fresh-seg button:has-text("${label}")`);
     }
-    const ready = await page.waitForFunction((want) => {
+    const ready = await page.waitForFunction(({ want, title }) => {
       const s = window.__freshSession && window.__freshSession();
       return s && s.script_type === want
-        && document.getElementById('scenario-title').textContent.startsWith('Random test key');
-    }, type, { timeout: 30000 }).then(() => true).catch(() => false);
+        && document.getElementById('scenario-title').textContent.startsWith(title);
+    }, { want: type, title: keyTitle }, { timeout: 30000 }).then(() => true).catch(() => false);
     if (!ready) { fail(where, `${label}: no fresh key within 30s`); continue; }
 
     if (await page.isHidden('#view-sign')) fail(where, 'the check did not open the signing view');
     if (!(await page.isHidden('#open-picker'))) fail(where, '"Change" shows in the check');
     if (!(await page.isVisible('#check-intro'))) fail(where, 'the check has no intro');
     const checkTx = (await page.textContent('#tx-title')).trim();
-    if (checkTx !== 'Scan the test transaction') fail(where, `step 1 reads "${checkTx}"`);
+    if (checkTx !== txTitle) fail(where, `step 1 reads "${checkTx}"`);
     await page.waitForFunction(() => document.getElementById('qr-canvas').width > 50
       && document.getElementById('seed-canvas').width > 50, { timeout: 8000 })
       .catch(() => fail(where, `${label}: transaction or seed QR never rendered`));
@@ -372,7 +380,7 @@ async function runFreshKeyCheck(ctx) {
       .catch(() => fail(where, `${label}: no verdict within 30s`));
     const verdict = ((await page.textContent('#scan-result').catch(() => '')) || '')
       .replace(/\s+/g, ' ').trim();
-    if (!/signed and verified.*exact match/i.test(verdict)) {
+    if (!exact.test(verdict)) {
       fail(where, `${label}: expected an exact match; got "${verdict.slice(0, 140)}"`);
     } else {
       console.log(`  fresh ${label.padEnd(15)} -> ${verdict.slice(0, 60)}`);
@@ -384,7 +392,7 @@ async function runFreshKeyCheck(ctx) {
     }
     await page.evaluate(() => clearInterval(window.__scanTimer));
     if (SHOT_DIR) {
-      await page.screenshot({ path: `${SHOT_DIR}/fresh-${type}.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOT_DIR}/fresh-${locale}-${type}.png`, fullPage: true });
     }
   }
 
@@ -413,7 +421,7 @@ async function runFreshKeyCheck(ctx) {
         .replace(/\s+/g, ' ').trim();
       const differ = await page.locator('.sig-alarm .sig-differ').count();
       const same = await page.locator('.sig-alarm .sig-same').count();
-      if (!/signature mismatch/i.test(verdict) || differ !== 1
+      if (!mismatch.test(verdict) || differ !== 1
           || same !== session.summary.num_inputs - 1) {
         fail(where, `tampered: expected 1 different and the rest matching; got ${differ} `
           + `different, ${same} matching, "${verdict.slice(0, 120)}"`);
@@ -421,7 +429,7 @@ async function runFreshKeyCheck(ctx) {
         console.log(`  fresh tampered        -> ${verdict.slice(0, 60)}`);
       }
       await page.evaluate(() => clearInterval(window.__scanTimer));
-      if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/fresh-tampered.png`, fullPage: true });
+      if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/fresh-${locale}-tampered.png`, fullPage: true });
     }
   }
 
@@ -430,12 +438,48 @@ async function runFreshKeyCheck(ctx) {
   await page.click('[data-goto="sign"]');
   await page.waitForTimeout(500);
   const title = (await page.textContent('#scenario-title')) || '';
-  if (/random test key/i.test(title)) fail(where, 'the demo signing view still shows the test key');
+  if (title.startsWith(keyTitle)) fail(where, 'the demo signing view still shows the test key');
   // The check's words must not leak into the demo either.
   if (await page.isVisible('#check-intro')) fail(where, 'the check intro shows on the demo');
   const demoTx = (await page.textContent('#tx-title')).trim();
-  if (demoTx !== 'Scan the transaction') fail(where, `demo step 1 reads "${demoTx}"`);
+  if (demoTx !== demoTitle) fail(where, `demo step 1 reads "${demoTx}"`);
   if (await page.isHidden('#open-picker')) fail(where, '"Change" did not come back after the check');
+  await page.close();
+}
+
+// Exercise language switching, persistence and translated demo views at phone size.
+async function runItalianUiCheck(ctx) {
+  const where = 'locale-it';
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(where, e.message));
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.selectOption('#site-language', 'it');
+  await page.waitForFunction(() => document.documentElement.lang === 'it');
+  if (!(await page.textContent('.view-intro-warn')).includes('Non usare mai con bitcoin reali')) {
+    fail(where, 'Italian safety warning is missing');
+  }
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  if (await page.getAttribute('html', 'lang') !== 'it') fail(where, 'locale not persisted');
+  const views = [
+    ['sign', '#tx-title', 'Scansiona la transazione'],
+    ['seed', '#view-seed .view-title', 'Carica una seed'],
+    ['verify', '#view-verify .view-title', 'Verifica un indirizzo'],
+    ['message', '#view-message .view-title', 'Firma un messaggio'],
+  ];
+  for (const [mode, selector, expected] of views) {
+    await page.click('[data-goto="' + mode + '"]');
+    await page.waitForSelector(selector, { state: 'visible' });
+    if ((await page.textContent(selector)).trim() !== expected) {
+      fail(where, mode + ': incorrect Italian heading');
+    }
+    await page.click('#home');
+    await page.waitForSelector('#site-language', { state: 'visible' });
+  }
+  await page.selectOption('#site-language', 'en');
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  if (await page.getAttribute('html', 'lang') !== 'en') fail(where, 'English not restored');
+  console.log('  Italian UI: switching, persistence and demo headings checked');
   await page.close();
 }
 

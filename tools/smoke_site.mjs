@@ -380,6 +380,9 @@ async function runFreshKeyCheck(ctx, locale = 'en') {
       .catch(() => fail(where, `${label}: no verdict within 30s`));
     const verdict = ((await page.textContent('#scan-result').catch(() => '')) || '')
       .replace(/\s+/g, ' ').trim();
+    if (italian && (!verdict.includes('Firmata con la tua chiave di prova.') || /your test key/i.test(verdict))) {
+      fail(where, `${label}: fresh test key label is not fully localized`);
+    }
     if (!exact.test(verdict)) {
       fail(where, `${label}: expected an exact match; got "${verdict.slice(0, 140)}"`);
     } else {

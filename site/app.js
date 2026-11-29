@@ -1021,8 +1021,15 @@ function advancedCaseText(s, field) {
   const attack = s.pr === '1013' && s.attack === 'fake_change' && s.sig_type === 'multisig'
     ? 'fake_change_multisig' : s.attack;
   const key = `case.${s.pr}.${attack}.${field}`;
-  const translated = t(key);
-  return translated === key ? null : translated;
+  const translated = t(key, state.index.scenario_i18n_values || {});
+  // Never display unresolved amount placeholders if the catalog is out of date.
+  return translated === key || /\{\w+\}/.test(translated) ? null : translated;
+}
+// These localized descriptions are plain text, not HTML (e.g. /<0;1>/*).
+function escapeScenarioText(value) {
+  return String(value).replace(/[&<>"]/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'
+  })[c]);
 }
 function scenarioTitle(s) {
   const label = advancedCaseText(s, 'label');
@@ -1069,7 +1076,7 @@ function renderTxSummary() {
         s.fee === null ? t('tx.feeUnknown') : sats(s.fee)}</td></tr>
       <tr><th>${t('tx.size')}</th><td class="num">${state.scenarioData.psbt_bytes.toLocaleString()} ${t('common.bytes')}</td></tr>
     </table>
-    ${sc.summary_note ? `<p class="qr-note qr-note-warn">${sc.summary_note}</p>` : ''}
+    ${sc.summary_note ? `<p class="qr-note qr-note-warn">${escapeScenarioText(advancedCaseText(sc, 'summary_note') || sc.summary_note)}</p>` : ''}
     <p class="qr-note">${t('tx.fake')}</p>`;
 }
 
@@ -1138,6 +1145,7 @@ async function renderDescriptorStep() {
   let hint, meta, text, formats;
   if (own) {
     ({ note: hint, meta, text, formats } = own);
+    hint = advancedCaseText(state.scenario, 'descriptor_note') || hint;
   } else {
     const entry = state.index.wallets.find((w) => w.name === state.scenario.wallet);
     const data = await getJSON(entry.file);
@@ -1228,11 +1236,14 @@ function renderTestBanner() {
   const tag = group ? groupLabel(group) : `PR #${s.pr}`;
   banner.innerHTML = `
     <strong>${t('test.title', { tag })}</strong>
-    ${language === 'it' && (!advancedCaseText(s, 'blurb') || s.expected || s.summary_note || state.scenarioData.descriptor)
+    ${language === 'it' && (!advancedCaseText(s, 'blurb') ||
+      (s.expected && !advancedCaseText(s, 'expected')) ||
+      (s.summary_note && !advancedCaseText(s, 'summary_note')) ||
+      (state.scenarioData.descriptor?.note && !advancedCaseText(s, 'descriptor_note')))
       ? `<p class="qr-note">${t('test.partialEnglish')}</p>` : ''}
-    <p>${advancedCaseText(s, 'blurb') || s.blurb}</p>
+    <p>${escapeScenarioText(advancedCaseText(s, 'blurb') || s.blurb)}</p>
     <p class="test-banner-do">${t('test.instruction', { seed: `<b>${seed}</b>`, outcome: outcomePhrase(s) })}</p>
-    ${s.expected ? `<p class="test-banner-note">${s.expected}</p>` : ''}`;
+    ${s.expected ? `<p class="test-banner-note">${escapeScenarioText(advancedCaseText(s, 'expected') || s.expected)}</p>` : ''}`;
   banner.hidden = false;
 }
 
